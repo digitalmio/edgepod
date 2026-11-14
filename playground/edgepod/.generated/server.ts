@@ -15,6 +15,6 @@ import type { Cloudflare } from "@cloudflare/workers-types";
 
 export default {
   async fetch(request: Request, env: Cloudflare.Env) {
-    return edgePodFetch(request, env, Object.keys(functions));
+    return edgePodFetch(request, env as any, Object.keys(functions));
   },
 };

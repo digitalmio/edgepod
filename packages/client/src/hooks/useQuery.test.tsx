@@ -168,4 +168,39 @@ describe("useInternalQuery", () => {
     expect(matchingCall).toBeDefined();
     expect(typeof matchingCall![1]).toBe("function");
   });
+
+  it("narrows data to T when fallbackData is provided", () => {
+    mockedUseSWR.mockReturnValue({
+      data: { data: ["a", "b"], _meta: { t: [] } },
+      error: undefined,
+      isLoading: false,
+      isValidating: false,
+      mutate: vi.fn(),
+    });
+
+    const { result } = renderHook(
+      () => useInternalQuery<string[]>("getUsers", null, { fallbackData: [] }),
+      { wrapper },
+    );
+
+    // Type assertion: data is string[] (not string[] | undefined)
+    const data: string[] = result.current.data;
+    expect(data).toEqual(["a", "b"]);
+  });
+
+  it("data is T | undefined without fallbackData", () => {
+    mockedUseSWR.mockReturnValue({
+      data: { data: ["a", "b"], _meta: { t: [] } },
+      error: undefined,
+      isLoading: false,
+      isValidating: false,
+      mutate: vi.fn(),
+    });
+
+    const { result } = renderHook(() => useInternalQuery<string[]>("getUsers"), { wrapper });
+
+    // Type assertion: data is string[] | undefined
+    const data: string[] | undefined = result.current.data;
+    expect(data).toEqual(["a", "b"]);
+  });
 });

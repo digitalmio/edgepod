@@ -10,5 +10,6 @@
 //   export const cleanupExpiredSessions = createSchedule("0 */6 * * *", async (ctx: CronCtx) => {
 //     await ctx.db.delete(schema.sessions).where(lt(schema.sessions.expiresAt, new Date()));
 //   });
-//
-export {};
+
+// The cron module has no jobs by default. This type export keeps it a module.
+export type CronJobs = Record<string, never>;

@@ -52,15 +52,7 @@ export async function executeCron(
   const warnings: string[] = [];
   const variableStore = new Map();
 
-  const dbProxy = createTrackedDb(
-    rawDb,
-    `cron:${name}`,
-    activeSessions,
-    tablesRead,
-    tablesWritten,
-    cascadeGraph,
-    warnings,
-  );
+  const dbProxy = createTrackedDb(rawDb, tablesRead, tablesWritten, cascadeGraph, warnings);
 
   const ctx: CronContext<any, any, Record<string, any>> = {
     db: dbProxy as any,

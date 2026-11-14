@@ -1,73 +1,32 @@
-# React + TypeScript + Vite
+# EdgePod playground
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+A small todo app demonstrating EdgePod queries, mutations, realtime status updates, and a Durable Object SQLite backend.
 
-Currently, two official plugins are available:
+## Run
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+```sh
+pnpm install
 
-## React Compiler
+# terminal 1 — EdgePod server (Wrangler + Durable Object)
+pnpm --filter playground edgepod:dev
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
-
-## Expanding the ESLint configuration
-
-If you are developing a production application, we recommend updating the configuration to enable type-aware lint rules:
-
-```js
-export default defineConfig([
-  globalIgnores(["dist"]),
-  {
-    files: ["**/*.{ts,tsx}"],
-    extends: [
-      // Other configs...
-
-      // Remove tseslint.configs.recommended and replace with this
-      tseslint.configs.recommendedTypeChecked,
-      // Alternatively, use this for stricter rules
-      tseslint.configs.strictTypeChecked,
-      // Optionally, add this for stylistic rules
-      tseslint.configs.stylisticTypeChecked,
-
-      // Other configs...
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ["./tsconfig.node.json", "./tsconfig.app.json"],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-]);
+# terminal 2 — Vite frontend
+pnpm --filter playground dev
 ```
 
-You can also install [eslint-plugin-react-x](https://github.com/Rel1cx/eslint-react/tree/main/packages/plugins/eslint-plugin-react-x) and [eslint-plugin-react-dom](https://github.com/Rel1cx/eslint-react/tree/main/packages/plugins/eslint-plugin-react-dom) for React-specific lint rules:
+The app expects the EdgePod server at `http://localhost:8989` and reads `VITE_EDGEPOD_API_KEY` from `playground/.env`.
 
-```js
-// eslint.config.js
-import reactX from "eslint-plugin-react-x";
-import reactDom from "eslint-plugin-react-dom";
+## Layout
 
-export default defineConfig([
-  globalIgnores(["dist"]),
-  {
-    files: ["**/*.{ts,tsx}"],
-    extends: [
-      // Other configs...
-      // Enable lint rules for React
-      reactX.configs["recommended-typescript"],
-      // Enable lint rules for React DOM
-      reactDom.configs.recommended,
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ["./tsconfig.node.json", "./tsconfig.app.json"],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-]);
-```
+- `src/` — React frontend. `App.tsx` is the todo UI; `components/ui/` is shadcn-managed and should not be edited.
+- `edgepod/schema.ts` — database schema.
+- `edgepod/functions/` — server functions callable from the frontend.
+- `edgepod/types.ts` — context types for functions.
+- `edgepod/.generated/` — generated server entrypoint, migrations, and environment types.
+
+## Scripts
+
+- `pnpm --filter playground build` — type-check and build the frontend.
+- `pnpm --filter playground edgepod:migrate` — regenerate migrations from `schema.ts`.
+- `pnpm --filter playground edgepod:types` — regenerate Cloudflare environment types.
+- `pnpm --filter playground edgepod:deploy` — migrate and deploy the EdgePod worker.

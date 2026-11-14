@@ -19,3 +19,11 @@ export const posts = table("posts", {
     .notNull()
     .references(() => users.id, { onDelete: "cascade" }),
 });
+
+export const todos = table("todos", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  title: text("title").notNull(),
+  priority: text("priority", { enum: ["high", "medium", "low"] }).default("medium"),
+  isCompleted: integer("is_completed", { mode: "boolean" }).default(false),
+  createdAt: text("created_at").$defaultFn(() => new Date().toISOString()),
+});

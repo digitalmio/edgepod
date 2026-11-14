@@ -50,6 +50,53 @@
       "uniqueConstraints": {},
       "checkConstraints": {}
     },
+    "todos": {
+      "name": "todos",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": true
+        },
+        "title": {
+          "name": "title",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "priority": {
+          "name": "priority",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false,
+          "default": "'medium'"
+        },
+        "is_completed": {
+          "name": "is_completed",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false,
+          "default": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
     "users": {
       "name": "users",
       "columns": {
@@ -104,6 +151,6 @@
   "internal": {
     "indexes": {}
   },
-  "id": "51d054f7-7a4e-4830-bd71-2c27c90ae836",
-  "prevId": "3a25f9ad-a8af-436c-8672-d159a998baa3"
+  "id": "47a35a5b-466a-4475-9acd-782130271e0e",
+  "prevId": "4306b616-f539-445c-97b3-0e02f50c08a4"
 }

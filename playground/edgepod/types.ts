@@ -1,22 +1,14 @@
 /// <reference types="./.generated/cloudflare-env" />
 import * as schema from "./schema";
-import type { EdgePodContext, CronContext } from "@edgepod/server";
+import type { CronContext, EdgePodContext } from "@edgepod/server";
 
-// Any env vars added to .env will be automatically deployed via Wrangler
-// Please add any custom env vars you need to the CustomEnv type below for type safety in your functions
-type CustomEnv = {
-  STRIPE_KEY: string;
-  RESEND_API_KEY: string;
-};
-
-// Those are request lifecycle variables that you might want to use in your functions
-// You can override them per function by passing a second generic argument to the Ctx type (e.g. Ctx<{ myVar: string }>)
+// Request lifecycle variables available in your functions.
+// Override them per function by passing a second generic argument to Ctx.
 type Variables = {
   traceId: string;
 };
 
-// The User type represents the shape of the user object available in your functions via
-// the 'context.user' property from decoded JWT
+// The user object available in your functions via ctx.user, from the decoded JWT.
 type User = {
   id: string;
   isAdmin: boolean;
@@ -24,9 +16,9 @@ type User = {
 
 export type Ctx<TVariables extends Record<string, unknown> = Variables> = EdgePodContext<
   typeof schema,
-  Env & CustomEnv,
+  Env,
   TVariables,
   User
 >;
 
-export type CronCtx = CronContext<typeof schema, Env & CustomEnv>;
+export type CronCtx = CronContext<typeof schema, Env>;

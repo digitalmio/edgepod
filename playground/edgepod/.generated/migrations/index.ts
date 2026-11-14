@@ -9,10 +9,39 @@ export default {
         when: 1778523638396,
         breakpoints: true,
       },
+      {
+        idx: 1,
+        tag: "0001_migration",
+        when: 1783796101774,
+        breakpoints: true,
+      },
+      {
+        idx: 2,
+        tag: "0002_migration",
+        when: 1783796118345,
+        breakpoints: true,
+      },
+      {
+        idx: 3,
+        tag: "0003_migration",
+        when: 1783799936065,
+        breakpoints: true,
+      },
+      {
+        idx: 4,
+        tag: "0004_migration",
+        when: 1783892133773,
+        breakpoints: true,
+      },
     ],
   },
   migrations: {
     m0000:
       "CREATE TABLE `posts` (\n\t`id` integer PRIMARY KEY AUTOINCREMENT NOT NULL,\n\t`title` text NOT NULL,\n\t`content` text,\n\t`author_id` integer NOT NULL,\n\tFOREIGN KEY (`author_id`) REFERENCES `users`(`id`) ON UPDATE no action ON DELETE cascade\n);\n\n--> statement-breakpoint\nCREATE TABLE `users` (\n\t`id` integer PRIMARY KEY AUTOINCREMENT NOT NULL,\n\t`email` text NOT NULL,\n\t`name` text,\n\t`created_at` text\n);\n\n--> statement-breakpoint\nCREATE UNIQUE INDEX `users_email_unique` ON `users` (`email`);",
+    m0001:
+      "CREATE TABLE `todos` (\n\t`id` integer PRIMARY KEY AUTOINCREMENT NOT NULL,\n\t`title` text NOT NULL,\n\t`completed` integer DEFAULT false\n);\n",
+    m0002: "ALTER TABLE `todos` ADD `created_at` text;",
+    m0003: "ALTER TABLE `todos` ADD `priority` text DEFAULT 'medium';",
+    m0004: 'ALTER TABLE `todos` RENAME COLUMN "completed" TO "is_completed";',
   },
 };

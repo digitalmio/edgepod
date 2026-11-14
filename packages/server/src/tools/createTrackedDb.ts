@@ -1,8 +1,7 @@
-import { RawDrizzleDb, EdgePodSessionMap } from "../types";
+import { RawDrizzleDb } from "../types";
 import { checkResultWarnings } from "./checkResultWarnings";
 import { createSelectProxy } from "./createSelectProxy";
 import { createMutationProxy } from "./createMutationProxy";
-import { hashTableName } from "./hashTableName";
 import { createTrackedClient } from "./createTrackedClient";
 import { createQueryProxy, type ProxyConfig } from "./createQueryProxy";
 
@@ -53,8 +52,6 @@ function createUpdateBuilderProxy(builder: Record<string, unknown>, warnings: st
  */
 export function createTrackedDb<TSchema extends Record<string, unknown>>(
   realDb: RawDrizzleDb<TSchema>,
-  sessionId: string,
-  activeSessions: EdgePodSessionMap,
   tablesRead: Set<string>,
   tablesWritten: Set<string>,
   cascadeGraph: Map<string, Set<string>>,
@@ -127,8 +124,6 @@ export function createTrackedDb<TSchema extends Record<string, unknown>>(
           get(queryTarget: Record<string, unknown>, tableProp: string) {
             const tableApi = queryTarget[tableProp];
             if (!tableApi) return undefined;
-            const session = activeSessions.get(sessionId);
-            if (session) session.listeningToTables.add(hashTableName(tableProp));
             return new Proxy(tableApi as Record<string, unknown>, {
               get(tableTarget: Record<string, unknown>, method: string) {
                 if (method === "findMany") {
@@ -140,7 +135,6 @@ export function createTrackedDb<TSchema extends Record<string, unknown>>(
                     if (typeof opts.limit === "number" && opts.limit > MAX_LIMIT) {
                       warnings.push(`Query limit of ${opts.limit} overridden to ${MAX_LIMIT}.`);
                     }
-                    trackWithRelations(opts, activeSessions, sessionId);
                     const promise = (
                       tableTarget.findMany as (...a: unknown[]) => Promise<unknown[]>
                     )({
@@ -155,7 +149,6 @@ export function createTrackedDb<TSchema extends Record<string, unknown>>(
                 }
                 if (method === "findFirst") {
                   return function (opts: Record<string, unknown> = {}) {
-                    trackWithRelations(opts, activeSessions, sessionId);
                     return (tableTarget.findFirst as (...a: unknown[]) => unknown)(opts);
                   };
                 }
@@ -178,18 +171,4 @@ export function createTrackedDb<TSchema extends Record<string, unknown>>(
       return typeof value === "function" ? value.bind(target) : value;
     },
   });
-}
-
-function trackWithRelations(
-  opts: Record<string, unknown>,
-  activeSessions: EdgePodSessionMap,
-  sessionId: string,
-) {
-  const withOpt = opts.with as Record<string, unknown> | undefined;
-  if (!withOpt) return;
-  for (const relation of Object.keys(withOpt)) {
-    const session = activeSessions.get(sessionId);
-    if (session) session.listeningToTables.add(hashTableName(relation));
-    trackWithRelations(withOpt[relation] as Record<string, unknown>, activeSessions, sessionId);
-  }
 }

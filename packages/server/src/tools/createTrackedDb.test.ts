@@ -1,7 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { createTrackedDb } from "./createTrackedDb";
-import { hashTableName } from "./hashTableName";
-import type { EdgePodSessionMap, RawDrizzleDb } from "../types";
+import type { RawDrizzleDb } from "../types";
 
 vi.mock("drizzle-orm", () => ({
   getTableName: vi.fn((t: { name?: string } | null) => t?.name ?? "unknown"),
@@ -117,18 +116,11 @@ describe("createTrackedDb", () => {
   let tablesRead: Set<string>;
   let tablesWritten: Set<string>;
   let warnings: string[];
-  let activeSessions: EdgePodSessionMap;
-  const sessionId = "test-session";
 
   beforeEach(() => {
     tablesRead = new Set();
     tablesWritten = new Set();
     warnings = [];
-    activeSessions = new Map();
-    activeSessions.set(sessionId, {
-      socket: {} as WebSocket,
-      listeningToTables: new Set(),
-    });
     vi.spyOn(console, "warn").mockImplementation(() => {});
   });
 
@@ -136,8 +128,6 @@ describe("createTrackedDb", () => {
     const mockDb = createMockDb();
     const proxy = createTrackedDb(
       mockDb as unknown as RawDrizzleDb<any>,
-      sessionId,
-      activeSessions,
       tablesRead,
       tablesWritten,
       cascadeGraph ?? new Map(),
@@ -154,15 +144,6 @@ describe("createTrackedDb", () => {
     expect(() => (proxy as any).get()).toThrow("ctx.db.get");
     expect(() => (proxy as any).values()).toThrow("ctx.db.values");
     expect(() => (proxy as any).execute()).toThrow("ctx.db.execute");
-  });
-
-  it("registers listening tables on session via query.findMany", async () => {
-    const { proxy } = createProxy();
-
-    await (proxy as any).query.users.findMany();
-
-    const session = activeSessions.get(sessionId);
-    expect(session?.listeningToTables.has(hashTableName("users"))).toBe(true);
   });
 
   it("applies limit to query.findMany", async () => {
@@ -223,8 +204,6 @@ describe("createTrackedDb", () => {
     expect(() =>
       createTrackedDb(
         mockDb as unknown as RawDrizzleDb<any>,
-        sessionId,
-        activeSessions,
         tablesRead,
         tablesWritten,
         new Map(),

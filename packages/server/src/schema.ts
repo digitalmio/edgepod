@@ -30,4 +30,6 @@ export {
   inArray,
   like,
   sql,
+  count,
+  countDistinct,
 } from "drizzle-orm";

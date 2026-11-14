@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import { createTrackedDb } from "../tools/createTrackedDb";
 
 vi.mock("cloudflare:workers", () => ({
   DurableObject: vi.fn(function (this: { ctx: unknown; env: unknown }, ctx: unknown, env: unknown) {
@@ -43,6 +44,7 @@ vi.mock("./logger", () => ({
 }));
 
 vi.mock("../tools/hashTableName", () => ({
+  hashTableName: vi.fn((name: string) => name),
   hashMetaTableNames: vi.fn((names: string[]) => names),
 }));
 
@@ -317,5 +319,203 @@ describe("BaseEdgePodEngine.executeRpc signJwt guard", () => {
       expect(result.error).toContain("JWT signing is not configured");
       expect(result.error).toContain("EDGEPOD_JWT_PRIVATE_KEY");
     }
+  });
+});
+
+describe("BaseEdgePodEngine.executeRpc subscription registration", () => {
+  let engine: InstanceType<(typeof import("./do"))["BaseEdgePodEngine"]>;
+  let mockWs1: WebSocket;
+  let mockWs2: WebSocket;
+
+  beforeEach(async () => {
+    vi.resetModules();
+
+    const { BaseEdgePodEngine } = await import("./do");
+
+    mockWs1 = {
+      close: vi.fn(),
+      send: vi.fn(),
+      serializeAttachment: vi.fn(),
+    } as unknown as WebSocket;
+    mockWs2 = {
+      close: vi.fn(),
+      send: vi.fn(),
+      serializeAttachment: vi.fn(),
+    } as unknown as WebSocket;
+
+    const mockCtx = {
+      storage: {},
+      acceptWebSocket: vi.fn(),
+      setWebSocketAutoResponse: vi.fn(),
+      blockConcurrencyWhile: vi.fn(async (fn: () => Promise<void>) => {
+        await fn();
+      }),
+      getWebSockets: vi.fn(() => []),
+    } as unknown as DurableObjectState;
+
+    engine = new BaseEdgePodEngine(mockCtx, {} as Cloudflare.Env);
+  });
+
+  it("registers tablesRead into session listeningToTables after reactive read RPC", async () => {
+    const mockCreateTrackedDb = vi.mocked(createTrackedDb);
+    mockCreateTrackedDb.mockImplementation(
+      (_db: unknown, tablesRead: Set<string>, _tablesWritten: Set<string>) => {
+        return {
+          select: () => {
+            tablesRead.add("todos");
+            // oxlint-disable-next-line unicorn/no-thenable
+            return { then: (resolve: (v: unknown) => void) => resolve([]) };
+          },
+        };
+      },
+    );
+
+    const sessions = (engine as unknown as Record<string, unknown>).activeSessions as Map<
+      string,
+      { socket: WebSocket; listeningToTables: Set<string> }
+    >;
+    sessions.set("session-a", { socket: mockWs1, listeningToTables: new Set() });
+    sessions.set("session-b", { socket: mockWs2, listeningToTables: new Set() });
+
+    (engine as unknown as Record<string, unknown>).userFunctions = {
+      getTodos: async (ctx: { db: { select: () => unknown } }) => ctx.db.select(),
+    };
+
+    await engine.executeRpc(
+      "getTodos",
+      {},
+      {
+        headers: {},
+        user: null,
+        traceId: "test",
+        reactive: true,
+        sessionId: "session-a",
+      },
+    );
+
+    expect(sessions.get("session-a")?.listeningToTables.has("todos")).toBe(true);
+    expect(sessions.get("session-b")?.listeningToTables.size).toBe(0);
+    expect(mockWs1.serializeAttachment).toHaveBeenCalledWith({
+      sessionId: "session-a",
+      listeningToTables: ["todos"],
+    });
+  });
+
+  it("broadcasts invalidations to all subscribed sessions after write RPC", async () => {
+    const mockCreateTrackedDb = vi.mocked(createTrackedDb);
+    mockCreateTrackedDb.mockImplementation(
+      (_db: unknown, tablesRead: Set<string>, tablesWritten: Set<string>) => {
+        return {
+          select: () => {
+            tablesRead.add("todos");
+            // oxlint-disable-next-line unicorn/no-thenable
+            return { then: (resolve: (v: unknown) => void) => resolve([]) };
+          },
+          insert: () => {
+            tablesWritten.add("todos");
+            return {
+              values: () => ({
+                // oxlint-disable-next-line unicorn/no-thenable
+                then: (resolve: (v: unknown) => void) => resolve([]),
+              }),
+            };
+          },
+        };
+      },
+    );
+
+    const sessions = (engine as unknown as Record<string, unknown>).activeSessions as Map<
+      string,
+      { socket: WebSocket; listeningToTables: Set<string> }
+    >;
+    sessions.set("session-a", { socket: mockWs1, listeningToTables: new Set() });
+    sessions.set("session-b", { socket: mockWs2, listeningToTables: new Set() });
+
+    (engine as unknown as Record<string, unknown>).userFunctions = {
+      getTodos: async (ctx: { db: { select: () => unknown } }) => ctx.db.select(),
+      addTodo: async (ctx: { db: { insert: () => { values: () => unknown } } }) =>
+        ctx.db.insert().values(),
+    };
+
+    // Both sessions read todos → both subscribed
+    await engine.executeRpc(
+      "getTodos",
+      {},
+      {
+        headers: {},
+        user: null,
+        traceId: "test",
+        reactive: true,
+        sessionId: "session-a",
+      },
+    );
+    await engine.executeRpc(
+      "getTodos",
+      {},
+      {
+        headers: {},
+        user: null,
+        traceId: "test",
+        reactive: true,
+        sessionId: "session-b",
+      },
+    );
+
+    // Session A writes → broadcast to both
+    await engine.executeRpc(
+      "addTodo",
+      {},
+      {
+        headers: {},
+        user: null,
+        traceId: "test",
+        reactive: true,
+        sessionId: "session-a",
+      },
+    );
+
+    expect(mockWs1.send).toHaveBeenCalledWith(
+      JSON.stringify({ action: "invalidate", tables: ["todos"] }),
+    );
+    expect(mockWs2.send).toHaveBeenCalledWith(
+      JSON.stringify({ action: "invalidate", tables: ["todos"] }),
+    );
+  });
+
+  it("does not register subscriptions when reactive is false", async () => {
+    const mockCreateTrackedDb = vi.mocked(createTrackedDb);
+    mockCreateTrackedDb.mockImplementation((_db: unknown, tablesRead: Set<string>) => {
+      return {
+        select: () => {
+          tablesRead.add("todos");
+          // oxlint-disable-next-line unicorn/no-thenable
+          return { then: (resolve: (v: unknown) => void) => resolve([]) };
+        },
+      };
+    });
+
+    const sessions = (engine as unknown as Record<string, unknown>).activeSessions as Map<
+      string,
+      { socket: WebSocket; listeningToTables: Set<string> }
+    >;
+    sessions.set("session-a", { socket: mockWs1, listeningToTables: new Set() });
+
+    (engine as unknown as Record<string, unknown>).userFunctions = {
+      getTodos: async (ctx: { db: { select: () => unknown } }) => ctx.db.select(),
+    };
+
+    await engine.executeRpc(
+      "getTodos",
+      {},
+      {
+        headers: {},
+        user: null,
+        traceId: "test",
+        reactive: false,
+        sessionId: "session-a",
+      },
+    );
+
+    expect(sessions.get("session-a")?.listeningToTables.size).toBe(0);
   });
 });

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef } from "react";
-import useSWR, { type SWRConfiguration } from "swr";
+import useSWR, { type KeyedMutator, type SWRConfiguration } from "swr";
 import { rpcFetcher } from "../rpc/fetcher";
 import { registerQuery, deregisterQuery } from "../store/registry";
 import { useEdgePod } from "../provider/provider";
@@ -12,11 +12,29 @@ export type UseQueryOptions<T> = {
   errorRetryCount?: number;
 };
 
+export type UseQueryResult<T> = {
+  data: T;
+  error: Error | undefined;
+  isLoading: boolean;
+  isValidating: boolean;
+  mutate: KeyedMutator<{ data: T; _meta: { t: string[] } }>;
+};
+
+export function useInternalQuery<T>(
+  functionName: string,
+  args: Record<string, unknown> | null,
+  options: UseQueryOptions<T> & { fallbackData: T },
+): UseQueryResult<T>;
 export function useInternalQuery<T>(
   functionName: string,
   args?: Record<string, unknown> | null,
   options?: UseQueryOptions<T>,
-) {
+): UseQueryResult<T | undefined>;
+export function useInternalQuery<T>(
+  functionName: string,
+  args?: Record<string, unknown> | null,
+  options?: UseQueryOptions<T>,
+): UseQueryResult<T | undefined> {
   const ctx = useEdgePod();
 
   const key = useMemo(
@@ -77,5 +95,5 @@ export function useInternalQuery<T>(
     isLoading,
     isValidating,
     mutate,
-  };
+  } as UseQueryResult<T | undefined>;
 }

@@ -3,7 +3,6 @@ import { sqliteTable, integer, text } from "drizzle-orm/sqlite-core";
 import { eq } from "drizzle-orm";
 import { createTrackedDb } from "./createTrackedDb";
 import { createTestDb } from "../test-utils/createTestDb";
-import type { EdgePodSessionMap } from "../types";
 
 const users = sqliteTable("users", {
   id: integer("id").primaryKey(),
@@ -25,21 +24,8 @@ function setup() {
   const tablesRead = new Set<string>();
   const tablesWritten = new Set<string>();
   const warnings: string[] = [];
-  const activeSessions: EdgePodSessionMap = new Map();
-  activeSessions.set("test-session", {
-    socket: {} as WebSocket,
-    listeningToTables: new Set(),
-  });
 
-  const trackedDb = createTrackedDb(
-    db,
-    "test-session",
-    activeSessions,
-    tablesRead,
-    tablesWritten,
-    new Map(),
-    warnings,
-  );
+  const trackedDb = createTrackedDb(db, tablesRead, tablesWritten, new Map(), warnings);
 
   return { db: trackedDb as any, rawDb: db, tablesRead, tablesWritten, warnings };
 }

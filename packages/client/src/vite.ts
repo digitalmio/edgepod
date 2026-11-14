@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { spawn, type ChildProcess } from "node:child_process";
 import type { Plugin, ViteDevServer } from "vite";
 
 export function edgepod(): Plugin {
@@ -15,14 +15,15 @@ export function edgepod(): Plugin {
     name: "edgepod",
     apply: "serve",
     configureServer: (server: ViteDevServer) => {
-      edgepodProcess = spawn("edgepod", ["dev"], {
+      const proc = spawn("edgepod", ["dev"], {
         stdio: ["ignore", "pipe", "pipe"],
-      });
+      }) as ChildProcess;
+      edgepodProcess = proc;
 
-      edgepodProcess.stdout?.pipe(process.stdout);
-      edgepodProcess.stderr?.pipe(process.stderr);
+      proc.stdout?.pipe(process.stdout);
+      proc.stderr?.pipe(process.stderr);
 
-      edgepodProcess.on("error", (err) => {
+      proc.on("error", (err: Error) => {
         console.error(
           `Failed to start edgepod dev: ${err.message}. Make sure @edgepod/cli is installed.`,
         );

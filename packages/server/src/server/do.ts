@@ -178,14 +178,9 @@ export class BaseEdgePodEngine extends DurableObject {
     const tablesWritten = new Set<string>();
     const warnings: string[] = [];
 
-    // When reactive is false, pass an empty session map so no table subscriptions are registered
-    const sessionMap = reactive ? this.activeSessions : new Map();
-
     // Instantiate the Proxy
     const dbProxy = createTrackedDb(
       this.rawDb,
-      sessionId,
-      sessionMap,
       tablesRead,
       tablesWritten,
       this.cascadeGraph,
@@ -226,6 +221,22 @@ export class BaseEdgePodEngine extends DurableObject {
     // Execute the user's code
     try {
       const data = await handler(edgepodCtx, args);
+
+      // Register read tables as subscriptions for this session.
+      // The SQL parser (createTrackedClient) tracks all reads at the SQL level,
+      // making it the single source of truth for table subscriptions.
+      if (reactive && tablesRead.size > 0) {
+        const session = this.activeSessions.get(sessionId);
+        if (session) {
+          for (const table of tablesRead) {
+            session.listeningToTables.add(hashTableName(table));
+          }
+          session.socket.serializeAttachment({
+            sessionId,
+            listeningToTables: Array.from(session.listeningToTables),
+          });
+        }
+      }
 
       if (tablesWritten.size > 0) {
         const hashedTableNames = hashMetaTableNames(Array.from(tablesWritten));

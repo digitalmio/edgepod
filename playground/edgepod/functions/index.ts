@@ -1,50 +1,53 @@
 // This is where you define your Edgepod functions!
 // These are the functions that will be executed on the Edgepod server and can be called from your frontend or other clients.
-//
-// Feel free to modify the function signatures and add as many functions as you need.
 // Just make sure to export them so they can be used by the Edgepod runtime.
 
 import type { Ctx } from "../types";
-import { eq } from "@edgepod/server/schema";
+import { count, eq } from "@edgepod/server/schema";
 import * as schema from "../schema";
-import { withAuth } from "../middlewares";
+import { todos } from "./todos";
 
-// 1. Standard Query
-export const getUsers = async (ctx: Ctx) => {
-  ctx.log.info("Time to get some users 1234567!");
-  return await ctx.db.select().from(schema.users);
+const MAX_TODOS = 50;
+
+const allowedPriority = ["high", "medium", "low"] as const;
+type AllowedPriority = (typeof allowedPriority)[number];
+
+export const getAvailableTodoOptions = async () => {
+  return todos;
 };
 
-// 2. Query with arguments
-export const getUserById = async (ctx: Ctx, args: { id: number }) => {
-  const result = await ctx.db
-    .select()
-    .from(schema.users)
-    .where(eq(schema.users.id, args.id))
-    .limit(1);
+export const getTodos = async (ctx: Ctx) => ctx.db.select().from(schema.todos);
 
-  return result[0] || null;
+export const addTodo = async (
+  ctx: Ctx,
+  args: { title: string; priority: AllowedPriority; isCompleted: boolean },
+) => {
+  if (!todos.includes(args.title)) {
+    throw new Error("Invalid title");
+  }
+  if (!allowedPriority.includes(args.priority)) {
+    throw new Error("Invalid priority");
+  }
+
+  // check how many todos we got already
+  const total = await ctx.db
+    .select({ count: count() })
+    .from(schema.todos)
+    .then((res) => res[0]?.count);
+
+  if (total >= MAX_TODOS) {
+    throw new Error("Max todos on the list reached. Delete old entries first.");
+  }
+
+  return ctx.db.insert(schema.todos).values(args).returning();
 };
 
-// 3. Mutation (This triggers the EdgePod WebSockets!)
-export const createUser = async (ctx: Ctx, args: { email: string; name: string }) => {
-  const newUser = await ctx.db
-    .insert(schema.users)
-    .values({
-      email: args.email,
-      name: args.name,
-    })
+export const markTodoCompleted = async (ctx: Ctx, args: { id: number; isCompleted: boolean }) =>
+  ctx.db
+    .update(schema.todos)
+    .set({ isCompleted: args.isCompleted })
+    .where(eq(schema.todos.id, args.id))
     .returning();
 
-  return newUser[0];
-};
-
-export const deleteUser = async (ctx: Ctx, args: { id: number }) => {
-  await ctx.db.delete(schema.users).where(eq(schema.users.id, args.id));
-  return true;
-};
-
-// 4. Auth-protected function (uses withAuth middleware)
-export const getMyDetails = withAuth(async (ctx: Ctx) => {
-  return ctx.user;
-});
+export const deleteTodo = async (ctx: Ctx, args: { id: number }) =>
+  ctx.db.delete(schema.todos).where(eq(schema.todos.id, args.id)).returning();
