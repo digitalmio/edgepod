@@ -29,6 +29,10 @@ export const initCommand = async () => {
 
   const dataLocation = await promptDataLocation();
   const auth = await promptAuthConfig();
+  const docs = await consola.prompt("Enable API docs (OpenAPI + Scalar)?", {
+    type: "confirm",
+    initial: false,
+  });
   const existingApiKey = await readEnvVar(rootPath, "EDGEPOD_API_KEY");
   const apiKey = existingApiKey ?? `ep_pk_${crypto.randomUUID()}`;
   const envVars: Record<string, string> = { EDGEPOD_API_KEY: apiKey };
@@ -40,6 +44,7 @@ export const initCommand = async () => {
     await generateWranglerFromTemplate(rootPath, {
       apiKey,
       authMode: auth.mode,
+      docs: docs === true,
       ...(auth.mode === "remote" ? { jwksUrl: auth.jwksUrl } : {}),
     });
 

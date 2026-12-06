@@ -30,6 +30,8 @@ export const infoCommand = async () => {
   const vars = wrangler.vars as Record<string, string> | undefined;
   const apiKey = vars?.EDGEPOD_API_KEY ?? null;
   const workerName = typeof wrangler.name === "string" ? wrangler.name : null;
+  const docsEnabled = vars?.EDGEPOD_OPENAPI === "true";
+  const scalarEnabled = docsEnabled && vars?.EDGEPOD_SCALAR === "true";
 
   console.log("");
   consola.info("EdgePod project info");
@@ -56,6 +58,13 @@ export const infoCommand = async () => {
     const url = deployments[0]?.url ?? deployments[0]?.script_url ?? null;
     if (url) {
       consola.log(`  Worker URL:   ${url}`);
+      const base = url.replace(/\/$/, "");
+      if (docsEnabled) {
+        consola.log(`  OpenAPI:      ${base}/openapi.json`);
+      }
+      if (scalarEnabled) {
+        consola.log(`  Docs UI:      ${base}/docs`);
+      }
     } else {
       consola.log(
         "  Worker URL:   not deployed yet — run `wrangler deploy -c edgepod/wrangler.json`",

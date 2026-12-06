@@ -62,6 +62,51 @@ pnpm edgepod:deploy   # Ship to Cloudflare
 
 For full details on prerequisites, auth setup, and project structure, see the [CLI README](packages/cli/README.md).
 
+## 📚 API docs (optional)
+
+EdgePod can serve an OpenAPI document and a Scalar UI for your exported
+functions. Both are **off by default**, so an existing app does not expose its
+function names or docs by accident.
+
+`edgepod init` asks whether to enable them. For an existing project, add the
+vars to `edgepod/wrangler.json`:
+
+```json
+"vars": {
+  "EDGEPOD_API_KEY": "ep_pk_...",
+  "EDGEPOD_OPENAPI": "true",
+  "EDGEPOD_SCALAR": "true"
+}
+```
+
+Then:
+
+- `GET /openapi.json` serves the generated spec
+- `GET /docs` serves the Scalar UI
+- Scalar reads the spec from the same origin
+- The UI loads Scalar from jsDelivr; your spec and data stay on your worker
+
+The 0.1 spec is generated from the exported function names and documents the
+RPC envelope (`success`, `data`, `_meta`, `warnings`). TypeScript argument types
+are erased at runtime, so precise argument schemas are not generated yet.
+
+### Private docs
+
+The EdgePod API key is a publishable key, so it is not a privacy boundary. If
+you do not want the docs to be public, set a separate docs token:
+
+```bash
+pnpm exec wrangler secret put EDGEPOD_DOCS_TOKEN
+```
+
+When `EDGEPOD_DOCS_TOKEN` is set:
+
+- `/docs?token=...` requires the token
+- `/openapi.json?token=...` or `X-Edgepod-Docs-Token` requires the token
+- Responses are sent with `cache-control: no-store`
+
+Leave the token unset if the docs are meant to be public.
+
 ---
 
 ## 🏗️ Core Architecture

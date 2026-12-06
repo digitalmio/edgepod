@@ -2,10 +2,15 @@ export type WranglerOptions = {
   apiKey: string;
   authMode?: "none" | "local" | "remote";
   jwksUrl?: string | undefined;
+  docs?: boolean;
 };
 
 export const wranglerJsonTemplate = (opts: WranglerOptions): string => {
-  const vars: Record<string, string> = { EDGEPOD_API_KEY: opts.apiKey };
+  const vars: Record<string, string> = {
+    EDGEPOD_API_KEY: opts.apiKey,
+    EDGEPOD_OPENAPI: opts.docs ? "true" : "false",
+    EDGEPOD_SCALAR: opts.docs ? "true" : "false",
+  };
   if (opts.authMode === "remote" && opts.jwksUrl) {
     vars.EDGEPOD_JWKS_URL = opts.jwksUrl;
   }

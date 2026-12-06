@@ -4,6 +4,7 @@ import type { RpcRequest } from "../types";
 import { verifyJwt } from "./auth";
 import { hashMetaTableNames } from "../tools/hashTableName";
 import { ResultAsync } from "neverthrow";
+import { buildOpenApi, renderScalarDocs } from "./openapi";
 
 // EdgePod is origin-agnostic by design. Every request is authenticated via the
 // publishable API key (X-Edgepod-Key); CORS is not used as a security gate.
@@ -12,7 +13,7 @@ const serverHeader = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
   "Access-Control-Allow-Headers":
-    "Content-Type, Authorization, X-Edgepod-Key, X-Edgepod-Session-Id",
+    "Content-Type, Authorization, X-Edgepod-Key, X-Edgepod-Session-Id, X-Edgepod-Docs-Token",
   "Access-Control-Max-Age": "86400",
 };
 
@@ -20,6 +21,12 @@ type EdgePodEnv = {
   EDGEPOD_DO: DurableObjectNamespace<BaseEdgePodEngine>;
   EDGEPOD_API_KEY: string;
   EDGEPOD_JWKS_URL?: string;
+  EDGEPOD_OPENAPI?: string;
+  EDGEPOD_SCALAR?: string;
+  EDGEPOD_DOCS_TOKEN?: string;
+  EDGEPOD_OPENAPI_TITLE?: string;
+  EDGEPOD_OPENAPI_VERSION?: string;
+  EDGEPOD_OPENAPI_DESCRIPTION?: string;
   ASSETS?: Fetcher;
 };
 
@@ -62,6 +69,60 @@ export const edgePodFetch = async (
   // CORS preflight — must come before auth check (browsers don't send custom headers on OPTIONS)
   if (request.method === "OPTIONS") {
     return new Response(null, { status: 204, headers: serverHeader });
+  }
+
+  // Optional API docs. Both endpoints are off by default; they are not part
+  // of the public RPC surface unless the project opts in.
+  const openapiEnabled = env.EDGEPOD_OPENAPI === "true";
+  const scalarEnabled = env.EDGEPOD_SCALAR === "true";
+  const docsToken = env.EDGEPOD_DOCS_TOKEN?.trim() || null;
+  const isOpenApi = url.pathname === "/openapi.json";
+  const isDocs = url.pathname === "/docs" || url.pathname === "/docs/";
+
+  if (isOpenApi || isDocs) {
+    const enabled = isOpenApi ? openapiEnabled : scalarEnabled && openapiEnabled;
+    if (!enabled) {
+      return new Response("Not Found", { status: 404, headers: serverHeader });
+    }
+
+    if (docsToken) {
+      const provided = isOpenApi
+        ? (request.headers.get("X-Edgepod-Docs-Token") ?? url.searchParams.get("token"))
+        : url.searchParams.get("token");
+      if (provided !== docsToken) {
+        return new Response("Unauthorized", { status: 401, headers: serverHeader });
+      }
+    }
+
+    if (isOpenApi) {
+      const spec = buildOpenApi(allowedFunctions, {
+        title: env.EDGEPOD_OPENAPI_TITLE,
+        version: env.EDGEPOD_OPENAPI_VERSION,
+        description: env.EDGEPOD_OPENAPI_DESCRIPTION,
+      });
+      return Response.json(spec, {
+        headers: {
+          ...serverHeader,
+          "cache-control": docsToken ? "no-store" : "public, max-age=60",
+        },
+      });
+    }
+
+    const token = url.searchParams.get("token");
+    const specUrl = token ? `/openapi.json?token=${encodeURIComponent(token)}` : "/openapi.json";
+    return new Response(
+      renderScalarDocs({
+        title: env.EDGEPOD_OPENAPI_TITLE ?? "EdgePod API",
+        specUrl,
+      }),
+      {
+        headers: {
+          ...serverHeader,
+          "content-type": "text/html; charset=utf-8",
+          "cache-control": "no-store",
+        },
+      },
+    );
   }
 
   // API key auth — WebSocket upgrades can't send custom headers, so also accept ?key= query param
