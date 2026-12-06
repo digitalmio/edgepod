@@ -1,7 +1,7 @@
 export type OpenApiInfo = {
-  title?: string;
-  version?: string;
-  description?: string;
+  title?: string | undefined;
+  version?: string | undefined;
+  description?: string | undefined;
 };
 
 const errorSchema = {
