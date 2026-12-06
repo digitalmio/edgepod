@@ -1,6 +1,7 @@
 name: Server test
 
 on:
+  workflow_dispatch:
   push:
     paths:
       - "packages/server/**"
