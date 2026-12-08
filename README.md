@@ -57,7 +57,9 @@ This scaffolds the `edgepod/` directory (schema, functions, wrangler config) and
 
 ```bash
 pnpm edgepod:dev      # Start local dev server
-pnpm edgepod:deploy   # Ship to Cloudflare
+pnpm edgepod:schema   # Generate a migration after editing schema.ts
+pnpm edgepod:verify   # Check migrations against schema.ts
+pnpm edgepod:deploy   # Verify and ship to Cloudflare
 ```
 
 For full details on prerequisites, auth setup, and project structure, see the [CLI README](packages/cli/README.md).
@@ -269,13 +271,23 @@ These are not configuration options — they are designed to catch accidental mi
 
 ### Schema Migrations
 
-EdgePod uses SQLite under the hood (via Cloudflare Durable Objects). SQLite does **not** support changing a column's type directly — altering a column type requires dropping and recreating the column, which destroys existing data.
+EdgePod keeps SQL migrations under `edgepod/.generated/migrations/`. Migrations are **only generated when you ask for them**:
 
-If you try to change a column type in your schema, `edgepod dev` will stop and print an error telling you exactly which column is affected. To proceed:
+```bash
+pnpm edgepod:schema
+```
+
+This diffs `edgepod/schema.ts` against the migration snapshot, prints the pending SQL, and writes the migration files. Destructive changes (`DROP TABLE`, `DROP COLUMN`, renames, table rebuilds) require explicit approval before the files are written.
+
+Neither `edgepod dev` nor `edgepod deploy` generates migrations. They run `edgepod schema verify`, which replays every migration into an in-memory SQLite database and compares the result with `schema.ts`. If they differ, the command fails and tells you to run `edgepod schema generate`. `edgepod deploy` performs the same check before calling `wrangler deploy`, so a mismatch cannot reach production through the normal deploy path.
+
+SQLite does **not** support changing a column's type directly — altering a column type requires dropping and recreating the column, which destroys existing data.
+
+If you try to change a column type in your schema, `edgepod schema generate` will stop and print an error telling you exactly which column is affected. To proceed:
 
 1. Revert the type change in your schema.
 2. Use a **new column name** if you need a different type.
-3. Or explicitly drop the old column and create a new one in a manual migration.
+3. Or drop the old column and add the new one in a migration, accepting the data loss.
 
 This is an SQLite limitation, not an EdgePod restriction.
 

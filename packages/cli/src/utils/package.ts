@@ -7,11 +7,11 @@ export const addScriptsToPackageJson = async (rootPath: string) => {
   await updatePackage(packageJsonPath, {
     scripts: {
       "edgepod:dev": "edgepod dev",
-      "edgepod:migrate": "edgepod migrations",
+      "edgepod:schema": "edgepod schema generate",
+      "edgepod:verify": "edgepod schema verify",
       "edgepod:types":
         "wrangler types -c edgepod/wrangler.json edgepod/.generated/cloudflare-env.d.ts",
-      "edgepod:deploy":
-        "edgepod migrations && wrangler deploy -c edgepod/wrangler.json --secrets-file edgepod/.env",
+      "edgepod:deploy": "edgepod deploy",
     },
     devDependencies: {
       wrangler: "latest",

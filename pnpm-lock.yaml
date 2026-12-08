@@ -56,6 +56,9 @@ importers:
       find-up:
         specifier: ^8.0.0
         version: 8.0.0
+      neverthrow:
+        specifier: ^8.2.0
+        version: 8.2.0
       wrangler:
         specifier: ^4.84.1
         version: 4.84.1(@cloudflare/workers-types@4.20260511.1)

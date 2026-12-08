@@ -65,6 +65,9 @@ export const initCommand = async () => {
     if (auth.mode === "local") {
       consola.info("Private signing key stored in edgepod/.env as EDGEPOD_JWT_PRIVATE_KEY.");
     }
+    consola.info(
+      "Next: run the `edgepod:schema` script to generate the initial migration, then `edgepod:dev`.",
+    );
     console.log("");
 
     const runInstall = await consola.prompt(`Run ${packageManager} install now?`, {

@@ -9,6 +9,6 @@ export default defineConfig({
   outDir: "dist",
   clean: false,
   deps: {
-    neverBundle: ["vite", "node:child_process"],
+    neverBundle: ["vite", "node:child_process", "node:fs", "node:path"],
   },
 });

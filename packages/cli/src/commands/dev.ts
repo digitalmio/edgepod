@@ -2,10 +2,18 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { consola } from "consola";
 import { execa } from "execa";
-import { generateMigrationFiles } from "../migrations/generate";
+import { ResultAsync } from "neverthrow";
+import { verifyMigrations } from "../migrations/verify";
+import { printVerifyReport } from "../migrations/report";
 import { findRootPath } from "../utils/findFiles";
 
-export const devCommand = async () => {
+export interface DevOptions {
+  force?: boolean;
+}
+
+const errorMessage = (error: unknown) => (error instanceof Error ? error.message : String(error));
+
+export const devCommand = async (options: DevOptions = {}) => {
   const rootPath = await findRootPath();
 
   if (!rootPath) {
@@ -25,13 +33,29 @@ export const devCommand = async () => {
 
   consola.info("Starting EdgePod dev server...");
 
-  // Run migrations once on startup
-  try {
-    await generateMigrationFiles(rootPath);
-  } catch (e) {
-    consola.error(`Migration failed: ${e instanceof Error ? e.message : e}`);
-    consola.error("Fix the issue and restart with `edgepod dev`.");
+  // Do not generate migrations here. Generating is always an explicit action,
+  // so the developer can review destructive SQL before it is written.
+  const initialReport = await ResultAsync.fromPromise(
+    verifyMigrations({ rootPath }),
+    errorMessage,
+  ).match(
+    (value) => value,
+    (error) => {
+      consola.error(`Schema verification failed: ${error}`);
+      process.exit(1);
+    },
+  );
+  printVerifyReport(initialReport);
+
+  if (initialReport.errors.length > 0 && options.force !== true) {
+    consola.error("Run `edgepod schema generate` to align migrations with schema.ts.");
     process.exit(1);
+  }
+
+  if (initialReport.errors.length > 0) {
+    consola.warn(
+      "Starting dev server despite schema verification errors because --force was passed.",
+    );
   }
 
   // Spawn wrangler dev
@@ -43,60 +67,88 @@ export const devCommand = async () => {
   });
 
   // Use dynamic import for chokidar so it doesn't fail if not installed
-  let watcher: { close: () => Promise<void> } | null = null;
+  type SchemaWatcher = {
+    on(event: string, listener: () => void): unknown;
+    close(): Promise<void>;
+  };
+
+  const watcherRef: { current: SchemaWatcher | null } = { current: null };
   let debounceTimer: NodeJS.Timeout | null = null;
-  let isMigrating = false;
+  let isVerifying = false;
 
-  try {
-    const { watch } = await import("chokidar");
-    const schemaPath = path.resolve(edgepodDir, "schema.ts");
+  const chokidarResult = await ResultAsync.fromPromise(import("chokidar"), errorMessage);
 
-    watcher = watch(schemaPath, { ignoreInitial: true });
+  chokidarResult.match(
+    ({ watch }) => {
+      const schemaPath = path.resolve(edgepodDir, "schema.ts");
 
-    watcher.on("change", () => {
-      consola.info("Schema change detected, running migrations...");
+      watcherRef.current = watch(schemaPath, { ignoreInitial: true }) as unknown as SchemaWatcher;
 
-      if (debounceTimer) clearTimeout(debounceTimer);
-      debounceTimer = setTimeout(async () => {
-        if (isMigrating) return;
-        isMigrating = true;
-        try {
-          await generateMigrationFiles(rootPath);
-          consola.success("Migrations updated. Wrangler will restart the worker.");
-        } catch (e) {
-          consola.error(`Migration failed: ${e instanceof Error ? e.message : e}`);
-          consola.error(
-            "Revert your schema change, fix the issue, and restart with `edgepod dev`.",
+      watcherRef.current.on("change", () => {
+        consola.info("Schema change detected, checking migrations...");
+
+        if (debounceTimer) clearTimeout(debounceTimer);
+        debounceTimer = setTimeout(async () => {
+          if (isVerifying) return;
+          isVerifying = true;
+
+          const reportResult = await ResultAsync.fromPromise(
+            verifyMigrations({ rootPath, cacheBust: true }),
+            errorMessage,
           );
-          cleanup();
-          process.exit(1);
-        } finally {
-          isMigrating = false;
-        }
-      }, 100);
-    });
-  } catch {
-    consola.warn(
-      "chokidar is not installed. Schema watching disabled. Install chokidar to enable auto-migrations on schema changes.",
-    );
-  }
+          isVerifying = false;
+
+          reportResult.match(
+            (report) => {
+              printVerifyReport(report);
+
+              if (report.errors.length > 0) {
+                consola.warn(
+                  "schema.ts no longer matches the migrations. Run `edgepod schema generate` to create the missing migration.",
+                );
+              }
+            },
+            (error) => consola.error(`Schema verification failed: ${error}`),
+          );
+        }, 100);
+      });
+    },
+    () => {
+      consola.warn(
+        "chokidar is not installed. Schema watching disabled. Install chokidar to enable schema checks on change.",
+      );
+    },
+  );
+
+  let isShuttingDown = false;
 
   const cleanup = () => {
+    if (isShuttingDown) return;
+    isShuttingDown = true;
+
     consola.info("Shutting down EdgePod dev server...");
     if (debounceTimer) clearTimeout(debounceTimer);
-    if (watcher) {
-      watcher.close().catch(() => {});
-      watcher = null;
+    if (watcherRef.current) {
+      watcherRef.current.close().catch(() => {});
+      watcherRef.current = null;
     }
-    wrangler.kill("SIGTERM", { forceKillAfterTimeout: 5000 });
+
+    wrangler.kill("SIGTERM");
+
+    // wrangler sometimes keeps workerd alive after SIGTERM. Escalate so Ctrl+C
+    // does not leave a dangling dev server (and a held terminal) behind.
+    const forceKill = setTimeout(() => wrangler.kill("SIGKILL"), 5_000);
+    forceKill.unref();
+    wrangler.finally(() => clearTimeout(forceKill)).catch(() => {});
   };
 
   process.on("SIGINT", cleanup);
   process.on("SIGTERM", cleanup);
+  process.on("exit", () => wrangler.kill("SIGKILL"));
 
   await wrangler;
 
   // Close watcher after wrangler exits so the process can terminate
   if (debounceTimer) clearTimeout(debounceTimer);
-  if (watcher) await watcher.close();
+  if (watcherRef.current) await watcherRef.current.close();
 };
