@@ -40,6 +40,9 @@ jobs:
       - name: Type check
         run: pnpm --filter @edgepod/cli exec tsc --noEmit
 
+      - name: Build server
+        run: pnpm --filter @edgepod/server build
+
       - name: Build CLI
         run: pnpm --filter @edgepod/cli build
 
