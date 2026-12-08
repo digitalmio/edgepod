@@ -1,18 +1,31 @@
 {
   "name": "@edgepod/server",
   "version": "0.1.0",
-  "description": "Server component of Edgepod - Handles API requests, database interactions, and server-side logic",
-  "keywords": [],
+  "description": "EdgePod server runtime for Cloudflare Workers and Durable Objects",
+  "keywords": [
+    "cloudflare",
+    "durable-objects",
+    "edgepod",
+    "rpc",
+    "sqlite",
+    "workers"
+  ],
+  "homepage": "https://github.com/digitalmio/edgepod#readme",
+  "bugs": {
+    "url": "https://github.com/digitalmio/edgepod/issues"
+  },
   "license": "Apache-2.0",
   "author": "Maciej Ziehlke <mac@dmio.co>",
   "repository": {
     "type": "git",
-    "url": "https://github.com/digitalmio/edgepod.git"
+    "url": "https://github.com/digitalmio/edgepod.git",
+    "directory": "packages/server"
   },
   "files": [
     "dist"
   ],
   "type": "module",
+  "sideEffects": false,
   "main": "./dist/index.cjs",
   "module": "./dist/index.js",
   "types": "./dist/index.d.cts",
@@ -39,8 +52,11 @@
     },
     "./package.json": "./package.json"
   },
+  "publishConfig": {
+    "access": "public"
+  },
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1",
+    "test": "pnpm --dir ../.. exec vitest run packages/server",
     "build": "tsdown"
   },
   "dependencies": {

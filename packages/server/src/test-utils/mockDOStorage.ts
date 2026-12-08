@@ -15,6 +15,9 @@ export type MockDOStorage = {
     databaseSize: number;
   };
   transactionSync<T>(callback: () => T): T;
+  getAlarm(): Promise<number | null>;
+  setAlarm(ms: number): Promise<void>;
+  deleteAlarm(): Promise<void>;
 };
 
 function makeEmptyCursor<T>(): SqlStorageCursor<T> {
@@ -83,6 +86,8 @@ function makeCursor<T>(
 }
 
 export function createMockDOStorage(sqlite: Database): MockDOStorage {
+  let alarm: number | null = null;
+
   return {
     sql: {
       exec<T>(sql: string, ...params: unknown[]) {
@@ -105,6 +110,15 @@ export function createMockDOStorage(sqlite: Database): MockDOStorage {
     transactionSync<T>(callback: () => T): T {
       const tx = sqlite.transaction(callback);
       return tx();
+    },
+    async getAlarm() {
+      return alarm;
+    },
+    async setAlarm(ms: number) {
+      alarm = ms;
+    },
+    async deleteAlarm() {
+      alarm = null;
     },
   };
 }

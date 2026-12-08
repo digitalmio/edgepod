@@ -33,6 +33,16 @@ export type RpcMeta = {
   changed: string[];
 };
 
+export type RateLimitPolicy = {
+  windowMs: number;
+  max: number;
+};
+
+export type RateLimitOptions = {
+  global?: RateLimitPolicy | false;
+  functions?: Record<string, RateLimitPolicy | false>;
+};
+
 export type RpcResponse = {
   data: JsonValue;
   meta: RpcMeta;

@@ -45,6 +45,21 @@ This diffs `edgepod/schema.ts` against the migration snapshot, prints the pendin
 
 `edgepod deploy` runs the same verification before calling `wrangler deploy`, so a schema/migration mismatch cannot reach production through the normal deploy path. Use `--force` only if you understand the risk.
 
+## Rate limiting
+
+`edgepod/config.ts` contains global and per-function rate limits:
+
+```ts
+export const rateLimit = {
+  global: { windowMs: 60_000, max: 120 },
+  functions: {
+    createPost: { windowMs: 60_000, max: 10 },
+  },
+};
+```
+
+Per-function entries override the global policy; `false` disables a function's limit. See `docs/rate-limiting.md` in the repository.
+
 ## Commands
 
 | Command                   | Description                                                                |

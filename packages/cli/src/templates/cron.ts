@@ -12,5 +12,6 @@ export const cronIndexTemplate = () => `// This is where you define your Edgepod
 //   });
 //
 
+// eslint-disable-next-line unicorn/require-module-specifiers
 export {};
 `;

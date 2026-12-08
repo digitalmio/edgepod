@@ -4,7 +4,7 @@ import type { RpcRequest } from "../types";
 import { verifyJwt } from "./auth";
 import { hashMetaTableNames } from "../tools/hashTableName";
 import { ResultAsync } from "neverthrow";
-import { buildOpenApi, renderScalarDocs } from "./openapi";
+import { handleDocsRequest } from "./docs";
 
 // EdgePod is origin-agnostic by design. Every request is authenticated via the
 // publishable API key (X-Edgepod-Key); CORS is not used as a security gate.
@@ -21,6 +21,8 @@ type EdgePodEnv = {
   EDGEPOD_DO: DurableObjectNamespace<BaseEdgePodEngine>;
   EDGEPOD_API_KEY: string;
   EDGEPOD_JWKS_URL?: string;
+  EDGEPOD_JWT_AUDIENCE?: string;
+  EDGEPOD_JWT_ISSUER?: string;
   EDGEPOD_OPENAPI?: string;
   EDGEPOD_SCALAR?: string;
   EDGEPOD_DOCS_TOKEN?: string;
@@ -71,59 +73,18 @@ export const edgePodFetch = async (
     return new Response(null, { status: 204, headers: serverHeader });
   }
 
-  // Optional API docs. Both endpoints are off by default; they are not part
-  // of the public RPC surface unless the project opts in.
-  const openapiEnabled = env.EDGEPOD_OPENAPI === "true";
-  const scalarEnabled = env.EDGEPOD_SCALAR === "true";
-  const docsToken = env.EDGEPOD_DOCS_TOKEN?.trim() || null;
-  const isOpenApi = url.pathname === "/openapi.json";
-  const isDocs = url.pathname === "/docs" || url.pathname === "/docs/";
-
-  if (isOpenApi || isDocs) {
-    const enabled = isOpenApi ? openapiEnabled : scalarEnabled && openapiEnabled;
-    if (!enabled) {
-      return new Response("Not Found", { status: 404, headers: serverHeader });
-    }
-
-    if (docsToken) {
-      const provided = isOpenApi
-        ? (request.headers.get("X-Edgepod-Docs-Token") ?? url.searchParams.get("token"))
-        : url.searchParams.get("token");
-      if (provided !== docsToken) {
-        return new Response("Unauthorized", { status: 401, headers: serverHeader });
-      }
-    }
-
-    if (isOpenApi) {
-      const spec = buildOpenApi(allowedFunctions, {
-        title: env.EDGEPOD_OPENAPI_TITLE,
-        version: env.EDGEPOD_OPENAPI_VERSION,
-        description: env.EDGEPOD_OPENAPI_DESCRIPTION,
-      });
-      return Response.json(spec, {
-        headers: {
-          ...serverHeader,
-          "cache-control": docsToken ? "no-store" : "public, max-age=60",
-        },
-      });
-    }
-
-    const token = url.searchParams.get("token");
-    const specUrl = token ? `/openapi.json?token=${encodeURIComponent(token)}` : "/openapi.json";
-    return new Response(
-      renderScalarDocs({
-        title: env.EDGEPOD_OPENAPI_TITLE ?? "EdgePod API",
-        specUrl,
-      }),
-      {
-        headers: {
-          ...serverHeader,
-          "content-type": "text/html; charset=utf-8",
-          "cache-control": "no-store",
-        },
-      },
+  // Public liveness probe. It intentionally does not wake the Durable Object.
+  if (url.pathname === "/_edgepod/health") {
+    return Response.json(
+      { ok: true, version: pkg.version },
+      { headers: { ...serverHeader, "cache-control": "no-store" } },
     );
   }
+
+  // Optional API docs. Both endpoints are off by default; they are not part
+  // of the public RPC surface unless the project opts in.
+  const docsResponse = handleDocsRequest(request, env, allowedFunctions, serverHeader);
+  if (docsResponse) return docsResponse;
 
   // API key auth — WebSocket upgrades can't send custom headers, so also accept ?key= query param
   const apiKey = request.headers.get("X-Edgepod-Key") ?? url.searchParams.get("key");
@@ -137,7 +98,15 @@ export const edgePodFetch = async (
   let userPayload: Record<string, unknown> | null = null;
 
   if (authHeader?.startsWith("Bearer ")) {
-    const result = await verifyJwt(authHeader.slice(7), env);
+    const jwtOptions = {
+      ...(env.EDGEPOD_JWT_AUDIENCE ? { audience: env.EDGEPOD_JWT_AUDIENCE } : {}),
+      ...(env.EDGEPOD_JWT_ISSUER ? { issuer: env.EDGEPOD_JWT_ISSUER } : {}),
+    };
+    const result = await verifyJwt(
+      authHeader.slice(7),
+      env,
+      Object.keys(jwtOptions).length > 0 ? jwtOptions : undefined,
+    );
     if (result.isErr())
       return new Response("Unauthorized", {
         status: 401,
@@ -218,7 +187,9 @@ export const edgePodFetch = async (
       ? 404
       : result.error.startsWith("UNAUTHORIZED:")
         ? 401
-        : 500;
+        : result.error.startsWith("RATE_LIMITED:")
+          ? 429
+          : 500;
     return Response.json(
       { success: false, error: result.error },
       { status, headers: serverHeader },

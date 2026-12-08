@@ -11,4 +11,5 @@
 //     await ctx.db.delete(schema.sessions).where(lt(schema.sessions.expiresAt, new Date()));
 //   });
 //
+// eslint-disable-next-line unicorn/require-module-specifiers
 export {};

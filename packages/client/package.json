@@ -1,18 +1,31 @@
 {
   "name": "@edgepod/client",
   "version": "0.1.0",
-  "description": "",
-  "keywords": [],
+  "description": "Type-safe React client and Vite plugin for EdgePod",
+  "keywords": [
+    "cloudflare",
+    "edgepod",
+    "react",
+    "realtime",
+    "rpc",
+    "vite"
+  ],
+  "homepage": "https://github.com/digitalmio/edgepod#readme",
+  "bugs": {
+    "url": "https://github.com/digitalmio/edgepod/issues"
+  },
   "license": "Apache-2.0",
   "author": "Maciej Ziehlke",
   "repository": {
     "type": "git",
-    "url": "https://github.com/digitalmio/edgepod.git"
+    "url": "https://github.com/digitalmio/edgepod.git",
+    "directory": "packages/client"
   },
   "files": [
     "dist"
   ],
   "type": "module",
+  "sideEffects": false,
   "main": "./dist/index.cjs",
   "module": "./dist/index.js",
   "types": "./dist/index.d.cts",
@@ -39,6 +52,9 @@
     },
     "./package.json": "./package.json"
   },
+  "publishConfig": {
+    "access": "public"
+  },
   "scripts": {
     "test": "vitest run",
     "build": "tsdown -c tsdown.config.ts && tsdown -c tsdown.config.vite.ts"
@@ -50,6 +66,7 @@
   },
   "devDependencies": {
     "@testing-library/react": "^16.3.0",
+    "@types/node": "^24.12.3",
     "@types/react": "^18.0.0 || ^19.0.0",
     "react": "^19.2.6",
     "react-dom": "^19.2.6",
