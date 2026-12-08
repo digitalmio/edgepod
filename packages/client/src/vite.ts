@@ -6,6 +6,22 @@ import type { Plugin, ViteDevServer } from "vite";
 
 const KILL_TIMEOUT_MS = 5_000;
 
+interface EdgePodViteState {
+  groupId: number | null;
+  dispose: (() => void) | null;
+}
+
+type GlobalState = typeof globalThis & { __edgepodViteState?: EdgePodViteState };
+
+// Vite can re-create plugin instances on config reloads within the same
+// process. Keep the latest cleanup handle process-wide so a new instance can
+// dispose the listeners and process group owned by the previous one.
+const getState = (): EdgePodViteState => {
+  const global = globalThis as GlobalState;
+  global.__edgepodViteState ??= { groupId: null, dispose: null };
+  return global.__edgepodViteState;
+};
+
 const localEdgepodBin = (root: string) => {
   const bin = path.resolve(
     root,
@@ -17,8 +33,9 @@ const localEdgepodBin = (root: string) => {
 };
 
 export function edgepod(): Plugin {
+  const state = getState();
   let edgepodProcess: ChildProcess | null = null;
-  let processGroupId: number | null = null;
+  let instanceGroupId: number | null = null;
   let killTimer: NodeJS.Timeout | null = null;
   let closing = false;
 
@@ -30,37 +47,42 @@ export function edgepod(): Plugin {
   // Keep the process-group id after the direct child exits. `wrangler` and
   // `workerd` are descendants, and they can outlive `edgepod dev`; the group
   // id is the only handle we have to kill them later.
-  const killProcessTree = (signal: NodeJS.Signals) => {
-    const pid = processGroupId;
-    if (!pid) return;
+  const killProcessTree = (groupId: number | null, signal: NodeJS.Signals) => {
+    if (!groupId) return;
 
     if (process.platform === "win32") {
-      spawn("taskkill", ["/pid", String(pid), "/T", "/F"], { stdio: "ignore" });
+      spawn("taskkill", ["/pid", String(groupId), "/T", "/F"], { stdio: "ignore" });
       return;
     }
 
     try {
-      process.kill(-pid, signal);
+      process.kill(-groupId, signal);
     } catch (error) {
       if ((error as { code?: string }).code === "ESRCH") {
-        processGroupId = null;
+        if (state.groupId === groupId) state.groupId = null;
         return;
       }
       edgepodProcess?.kill(signal);
     }
   };
 
-  const cleanup = () => {
-    if (!processGroupId || closing) return;
+  const cleanup = (finalize?: () => void) => {
+    const groupId = instanceGroupId;
+    if (!groupId) {
+      finalize?.();
+      return;
+    }
+    if (closing) return;
 
     closing = true;
-    killProcessTree("SIGTERM");
+    killProcessTree(groupId, "SIGTERM");
 
     killTimer = setTimeout(() => {
-      killProcessTree("SIGKILL");
-      processGroupId = null;
+      killProcessTree(groupId, "SIGKILL");
+      if (state.groupId === groupId) state.groupId = null;
       clearKillTimer();
       closing = false;
+      finalize?.();
     }, KILL_TIMEOUT_MS);
     killTimer.unref();
   };
@@ -69,15 +91,19 @@ export function edgepod(): Plugin {
     name: "edgepod",
     apply: "serve",
     configureServer: (server: ViteDevServer) => {
-      const root = server.config.root;
-      const bin = localEdgepodBin(root);
+      // Dispose listeners from a previous plugin instance before adding ours.
+      state.dispose?.();
 
-      // A plugin re-instantiation (for example on a Vite config reload) must
-      // not leak a previous process group.
-      if (processGroupId) killProcessTree("SIGKILL");
+      const previousGroupId = state.groupId;
+      if (previousGroupId) killProcessTree(previousGroupId, "SIGKILL");
+      state.groupId = null;
+
       clearKillTimer();
       closing = false;
-      processGroupId = null;
+      instanceGroupId = null;
+
+      const root = server.config.root;
+      const bin = localEdgepodBin(root);
 
       edgepodProcess = spawn(bin, ["dev"], {
         cwd: root,
@@ -86,36 +112,53 @@ export function edgepod(): Plugin {
         stdio: "inherit",
       });
 
-      processGroupId = edgepodProcess.pid ?? null;
+      instanceGroupId = edgepodProcess.pid ?? null;
+      state.groupId = instanceGroupId;
 
       edgepodProcess.on("error", (err) => {
         console.error(
           `Failed to start edgepod dev: ${err.message}. Make sure @edgepod/cli is installed.`,
         );
         edgepodProcess = null;
-        processGroupId = null;
+        instanceGroupId = null;
+        state.groupId = null;
       });
 
-      // Do not clear processGroupId here: descendants may still be running.
+      // Do not clear the group id here: descendants may still be running.
       edgepodProcess.on("exit", () => {
         edgepodProcess = null;
       });
 
-      server.httpServer?.once("close", cleanup);
-      server.watcher.once("close", cleanup);
+      const onExit = () => killProcessTree(instanceGroupId, "SIGKILL");
 
-      // Adding a SIGINT listener disables Node's default "exit on Ctrl+C"
-      // behaviour. Clean up the child, then remove the listener and re-raise
-      // the signal so Vite still terminates normally.
       const onSignal = (signal: NodeJS.Signals) => {
-        cleanup();
-        process.off(signal, onSignal);
+        cleanup(finalize);
+        process.off("SIGINT", onSignal);
+        process.off("SIGTERM", onSignal);
         process.kill(process.pid, signal);
+      };
+
+      const finalize = () => {
+        process.off("SIGINT", onSignal);
+        process.off("SIGTERM", onSignal);
+        process.off("exit", onExit);
+        if (state.dispose === finalize) state.dispose = null;
+      };
+
+      const onClose = () => {
+        cleanup(finalize);
+        process.off("SIGINT", onSignal);
+        process.off("SIGTERM", onSignal);
       };
 
       process.once("SIGINT", onSignal);
       process.once("SIGTERM", onSignal);
-      process.once("exit", () => killProcessTree("SIGKILL"));
+      process.once("exit", onExit);
+
+      server.httpServer?.once("close", onClose);
+      server.watcher.once("close", onClose);
+
+      state.dispose = finalize;
     },
   };
 }

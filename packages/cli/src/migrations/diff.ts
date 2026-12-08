@@ -38,6 +38,8 @@ const columnValue = (column: TableInfo["columns"][number]) =>
     `default=${column.defaultValue ?? "NULL"}`,
     `pk=${column.primaryKey}`,
     `autoIncrement=${column.autoIncrement}`,
+    `hidden=${column.hidden}`,
+    `generated=${column.generatedExpression ?? ""}`,
   ].join(", ");
 
 const compareColumns = (
@@ -101,6 +103,10 @@ const compareTables = (actual: SchemaModel, expected: SchemaModel, diff: SchemaD
       expectedTable.foreignKeys.map((fk) => [foreignKeyKey(fk), "foreign key"]),
     );
     diffSets(`${name} foreign key`, actualFks, expectedFks, diff.errors);
+
+    const actualChecks = new Map(actualTable.checks.map((check) => [check, "check"]));
+    const expectedChecks = new Map(expectedTable.checks.map((check) => [check, "check"]));
+    diffSets(`${name} check`, actualChecks, expectedChecks, diff.errors);
   });
 };
 

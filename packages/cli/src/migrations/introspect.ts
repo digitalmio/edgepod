@@ -1,6 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import { normalizeDefault, normalizeSql, normalizeType, quoteIdentifier } from "./normalize";
-import { extractIndexExpressions } from "./sqlParser";
+import { extractChecks, extractGeneratedExpression, extractIndexExpressions } from "./sqlParser";
 
 export interface ColumnInfo {
   name: string;
@@ -10,6 +10,7 @@ export interface ColumnInfo {
   primaryKey: boolean;
   autoIncrement: boolean;
   hidden: number;
+  generatedExpression: string | null;
 }
 
 export interface ForeignKeyInfo {
@@ -24,6 +25,7 @@ export interface TableInfo {
   name: string;
   columns: ColumnInfo[];
   foreignKeys: ForeignKeyInfo[];
+  checks: string[];
   sql: string;
 }
 
@@ -52,15 +54,19 @@ const readTable = (db: DatabaseSync, name: string, sql: string): TableInfo => {
   const columnRows = db.prepare(`PRAGMA table_xinfo(${quoteIdentifier(name)})`).all() as Row[];
   const autoIncrement = /\bAUTOINCREMENT\b/i.test(sql);
 
-  const columns = columnRows.map((row) => ({
-    name: String(row.name),
-    type: normalizeType(row.type as string | null),
-    notNull: Number(row.notnull) === 1,
-    defaultValue: normalizeDefault((row.dflt_value as string | null) ?? null),
-    primaryKey: Number(row.pk) > 0,
-    autoIncrement: autoIncrement && Number(row.pk) > 0,
-    hidden: Number(row.hidden ?? 0),
-  }));
+  const columns = columnRows.map((row) => {
+    const columnName = String(row.name);
+    return {
+      name: columnName,
+      type: normalizeType(row.type as string | null),
+      notNull: Number(row.notnull) === 1,
+      defaultValue: normalizeDefault((row.dflt_value as string | null) ?? null),
+      primaryKey: Number(row.pk) > 0,
+      autoIncrement: autoIncrement && Number(row.pk) > 0,
+      hidden: Number(row.hidden ?? 0),
+      generatedExpression: extractGeneratedExpression(sql, columnName),
+    };
+  });
 
   const fkRows = db.prepare(`PRAGMA foreign_key_list(${quoteIdentifier(name)})`).all() as Row[];
   const foreignKeys = fkRows.reduce((map, row) => {
@@ -82,6 +88,7 @@ const readTable = (db: DatabaseSync, name: string, sql: string): TableInfo => {
     name,
     columns,
     foreignKeys: [...foreignKeys.values()],
+    checks: extractChecks(sql),
     sql,
   };
 };

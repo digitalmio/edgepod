@@ -3,30 +3,43 @@ import { describe, expect, it } from "vitest";
 import { classifyDestructive, classifyDestructiveSql } from "./destructive";
 
 describe("classifyDestructive", () => {
-  it("flags each supported destructive pattern", () => {
+  it("flags drop table, drop column, and rename statements", () => {
     const findings = classifyDestructive([
       "DROP TABLE users;",
       "ALTER TABLE users DROP COLUMN name;",
       "ALTER TABLE users RENAME TO accounts;",
-      "CREATE TABLE __new_users (id integer);",
     ]);
 
     expect(findings.map((finding) => finding.kind)).toEqual([
       "drop_table",
       "drop_column",
       "rename",
-      "rebuild",
     ]);
   });
 
-  it("ignores non-destructive statements", () => {
-    expect(
-      classifyDestructive([
-        "CREATE TABLE users (id integer PRIMARY KEY);",
-        "ALTER TABLE users ADD COLUMN name text;",
-        "CREATE UNIQUE INDEX users_email_unique ON users (email);",
-      ]),
-    ).toEqual([]);
+  it("flags a full table rebuild sequence", () => {
+    const findings = classifyDestructive([
+      "CREATE TABLE `__new_users` (`id` integer);",
+      "INSERT INTO `__new_users` SELECT * FROM `users`;",
+      "DROP TABLE `users`;",
+      "ALTER TABLE `__new_users` RENAME TO `users`;",
+    ]);
+
+    expect(findings.some((finding) => finding.kind === "rebuild")).toBe(true);
+  });
+
+  it("ignores destructive keywords inside string literals and comments", () => {
+    const findings = classifyDestructive([
+      "ALTER TABLE users ADD COLUMN note text DEFAULT 'DROP TABLE users';",
+      "-- DROP TABLE users;",
+      "ALTER TABLE users ADD COLUMN other text DEFAULT 'x DROP COLUMN y';",
+    ]);
+
+    expect(findings).toEqual([]);
+  });
+
+  it("does not treat a table named __new_events as a rebuild by itself", () => {
+    expect(classifyDestructive(["CREATE TABLE __new_events (id integer);"])).toEqual([]);
   });
 
   it("splits SQL on statement breakpoints", () => {

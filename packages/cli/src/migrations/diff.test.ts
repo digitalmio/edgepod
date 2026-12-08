@@ -76,6 +76,24 @@ describe("diffSchemas", () => {
     expect(result.errors.some((error) => error.includes('index "users_expr" differs'))).toBe(true);
   });
 
+  it("distinguishes generated columns from ordinary columns", () => {
+    const result = diff(
+      "CREATE TABLE t (a INTEGER, b INTEGER GENERATED ALWAYS AS (a * 2) VIRTUAL);",
+      "CREATE TABLE t (a INTEGER, b INTEGER);",
+    );
+
+    expect(result.errors.some((error) => error.includes("t.b differs"))).toBe(true);
+  });
+
+  it("compares CHECK constraints", () => {
+    const result = diff(
+      "CREATE TABLE t (a INTEGER CHECK (a > 0));",
+      "CREATE TABLE t (a INTEGER CHECK (a >= 0));",
+    );
+
+    expect(result.errors.some((error) => error.includes("t check"))).toBe(true);
+  });
+
   it("detects AUTOINCREMENT differences", () => {
     const result = diff(
       "CREATE TABLE t (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL);",

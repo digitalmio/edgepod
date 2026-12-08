@@ -2,6 +2,7 @@ import type { MigrationPlan } from "./plan";
 import { isDestructive } from "./destructive";
 import {
   loadSqlContents,
+  migrationSql,
   writeJournal,
   writeMigrationSql,
   writeMigrationsIndex,
@@ -15,6 +16,11 @@ export interface WriteMigrationResult {
 }
 
 export async function writeMigrationPlan(plan: MigrationPlan): Promise<WriteMigrationResult> {
+  // Validate every existing migration before writing anything. A missing old
+  // file must fail generation without advancing the snapshot or leaving a new,
+  // unlisted SQL file behind.
+  const sqlContents = await loadSqlContents(plan.outputDir, plan.journal);
+
   let entry: JournalEntry | null = null;
 
   if (plan.statements.length > 0) {
@@ -27,13 +33,13 @@ export async function writeMigrationPlan(plan: MigrationPlan): Promise<WriteMigr
     };
 
     await writeMigrationSql(plan.outputDir, entry, plan.statements);
+    sqlContents.set(entry.tag, migrationSql(plan.statements));
     plan.journal.entries.push(entry);
     await writeSnapshot(plan.outputDir, plan.curSnapshot);
   }
 
   // Always refresh journal + index, even when there is no new SQL, so a stale
   // index.ts can never be bundled into the Worker.
-  const sqlContents = await loadSqlContents(plan.outputDir, plan.journal);
   await writeJournal(plan.outputDir, plan.journal);
   await writeMigrationsIndex(plan.outputDir, plan.journal, sqlContents);
 
