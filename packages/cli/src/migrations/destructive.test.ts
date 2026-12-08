@@ -38,6 +38,16 @@ describe("classifyDestructive", () => {
     expect(findings).toEqual([]);
   });
 
+  it("ignores destructive keywords inside quoted identifiers", () => {
+    expect(classifyDestructive(["CREATE TABLE `DROP TABLE` (id integer);"])).toEqual([]);
+  });
+
+  it("detects a dropped column on a table name containing --", () => {
+    const findings = classifyDestructive(["ALTER TABLE `event--log` DROP COLUMN legacy;"]);
+
+    expect(findings.map((finding) => finding.kind)).toContain("drop_column");
+  });
+
   it("does not treat a table named __new_events as a rebuild by itself", () => {
     expect(classifyDestructive(["CREATE TABLE __new_events (id integer);"])).toEqual([]);
   });
