@@ -109,18 +109,31 @@ export const devCommand = async (options: DevOptions = {}) => {
     );
   }
 
+  let isShuttingDown = false;
+
   const cleanup = () => {
+    if (isShuttingDown) return;
+    isShuttingDown = true;
+
     consola.info("Shutting down EdgePod dev server...");
     if (debounceTimer) clearTimeout(debounceTimer);
     if (watcher) {
       watcher.close().catch(() => {});
       watcher = null;
     }
+
     wrangler.kill("SIGTERM");
+
+    // wrangler sometimes keeps workerd alive after SIGTERM. Escalate so Ctrl+C
+    // does not leave a dangling dev server (and a held terminal) behind.
+    const forceKill = setTimeout(() => wrangler.kill("SIGKILL"), 5_000);
+    forceKill.unref();
+    wrangler.finally(() => clearTimeout(forceKill)).catch(() => {});
   };
 
   process.on("SIGINT", cleanup);
   process.on("SIGTERM", cleanup);
+  process.on("exit", () => wrangler.kill("SIGKILL"));
 
   await wrangler;
 
