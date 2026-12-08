@@ -1,5 +1,6 @@
 import { consola } from "consola";
 import { execa } from "execa";
+import { ResultAsync } from "neverthrow";
 import { findRootPath } from "../utils/findFiles";
 import { verifyMigrations } from "../migrations/verify";
 import { printVerifyReport } from "../migrations/report";
@@ -8,6 +9,8 @@ export interface DeployOptions {
   force?: boolean;
 }
 
+const errorMessage = (error: unknown) => (error instanceof Error ? error.message : String(error));
+
 export const deployCommand = async (options: DeployOptions = {}) => {
   const rootPath = await findRootPath();
   if (!rootPath) {
@@ -15,15 +18,13 @@ export const deployCommand = async (options: DeployOptions = {}) => {
     process.exit(1);
   }
 
-  let report: Awaited<ReturnType<typeof verifyMigrations>>;
-  try {
-    report = await verifyMigrations({ rootPath });
-  } catch (error) {
-    consola.error(
-      `Schema verification failed: ${error instanceof Error ? error.message : String(error)}`,
-    );
-    process.exit(1);
-  }
+  const report = await ResultAsync.fromPromise(verifyMigrations({ rootPath }), errorMessage).match(
+    (value) => value,
+    (error) => {
+      consola.error(`Schema verification failed: ${error}`);
+      process.exit(1);
+    },
+  );
   printVerifyReport(report);
 
   if (report.errors.length > 0) {
@@ -37,18 +38,20 @@ export const deployCommand = async (options: DeployOptions = {}) => {
     );
   }
 
-  try {
-    await execa(
-      "wrangler",
-      ["deploy", "-c", "edgepod/wrangler.json", "--secrets-file", "edgepod/.env"],
-      {
-        cwd: rootPath,
-        preferLocal: true,
-        stdio: "inherit",
-      },
-    );
-  } catch (error) {
-    consola.error(`Deploy failed: ${error instanceof Error ? error.message : error}`);
-    process.exit(1);
-  }
+  const deployResult = await ResultAsync.fromPromise(
+    execa("wrangler", ["deploy", "-c", "edgepod/wrangler.json", "--secrets-file", "edgepod/.env"], {
+      cwd: rootPath,
+      preferLocal: true,
+      stdio: "inherit",
+    }),
+    errorMessage,
+  );
+
+  deployResult.match(
+    () => {},
+    (error) => {
+      consola.error(`Deploy failed: ${error}`);
+      process.exit(1);
+    },
+  );
 };

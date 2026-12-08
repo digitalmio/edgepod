@@ -2,6 +2,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { consola } from "consola";
 import { execa } from "execa";
+import { ResultAsync } from "neverthrow";
 import { verifyMigrations } from "../migrations/verify";
 import { printVerifyReport } from "../migrations/report";
 import { findRootPath } from "../utils/findFiles";
@@ -9,6 +10,8 @@ import { findRootPath } from "../utils/findFiles";
 export interface DevOptions {
   force?: boolean;
 }
+
+const errorMessage = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 export const devCommand = async (options: DevOptions = {}) => {
   const rootPath = await findRootPath();
@@ -32,15 +35,16 @@ export const devCommand = async (options: DevOptions = {}) => {
 
   // Do not generate migrations here. Generating is always an explicit action,
   // so the developer can review destructive SQL before it is written.
-  let initialReport: Awaited<ReturnType<typeof verifyMigrations>>;
-  try {
-    initialReport = await verifyMigrations({ rootPath });
-  } catch (error) {
-    consola.error(
-      `Schema verification failed: ${error instanceof Error ? error.message : String(error)}`,
-    );
-    process.exit(1);
-  }
+  const initialReport = await ResultAsync.fromPromise(
+    verifyMigrations({ rootPath }),
+    errorMessage,
+  ).match(
+    (value) => value,
+    (error) => {
+      consola.error(`Schema verification failed: ${error}`);
+      process.exit(1);
+    },
+  );
   printVerifyReport(initialReport);
 
   if (initialReport.errors.length > 0 && options.force !== true) {
@@ -68,46 +72,53 @@ export const devCommand = async (options: DevOptions = {}) => {
     close(): Promise<void>;
   };
 
-  let watcher: SchemaWatcher | null = null;
+  const watcherRef: { current: SchemaWatcher | null } = { current: null };
   let debounceTimer: NodeJS.Timeout | null = null;
   let isVerifying = false;
 
-  try {
-    const { watch } = await import("chokidar");
-    const schemaPath = path.resolve(edgepodDir, "schema.ts");
+  const chokidarResult = await ResultAsync.fromPromise(import("chokidar"), errorMessage);
 
-    watcher = watch(schemaPath, { ignoreInitial: true }) as unknown as SchemaWatcher;
+  chokidarResult.match(
+    ({ watch }) => {
+      const schemaPath = path.resolve(edgepodDir, "schema.ts");
 
-    watcher.on("change", () => {
-      consola.info("Schema change detected, checking migrations...");
+      watcherRef.current = watch(schemaPath, { ignoreInitial: true }) as unknown as SchemaWatcher;
 
-      if (debounceTimer) clearTimeout(debounceTimer);
-      debounceTimer = setTimeout(async () => {
-        if (isVerifying) return;
-        isVerifying = true;
-        try {
-          const report = await verifyMigrations({ rootPath, cacheBust: true });
-          printVerifyReport(report);
+      watcherRef.current.on("change", () => {
+        consola.info("Schema change detected, checking migrations...");
 
-          if (report.errors.length > 0) {
-            consola.warn(
-              "schema.ts no longer matches the migrations. Run `edgepod schema generate` to create the missing migration.",
-            );
-          }
-        } catch (error) {
-          consola.error(
-            `Schema verification failed: ${error instanceof Error ? error.message : error}`,
+        if (debounceTimer) clearTimeout(debounceTimer);
+        debounceTimer = setTimeout(async () => {
+          if (isVerifying) return;
+          isVerifying = true;
+
+          const reportResult = await ResultAsync.fromPromise(
+            verifyMigrations({ rootPath, cacheBust: true }),
+            errorMessage,
           );
-        } finally {
           isVerifying = false;
-        }
-      }, 100);
-    });
-  } catch {
-    consola.warn(
-      "chokidar is not installed. Schema watching disabled. Install chokidar to enable schema checks on change.",
-    );
-  }
+
+          reportResult.match(
+            (report) => {
+              printVerifyReport(report);
+
+              if (report.errors.length > 0) {
+                consola.warn(
+                  "schema.ts no longer matches the migrations. Run `edgepod schema generate` to create the missing migration.",
+                );
+              }
+            },
+            (error) => consola.error(`Schema verification failed: ${error}`),
+          );
+        }, 100);
+      });
+    },
+    () => {
+      consola.warn(
+        "chokidar is not installed. Schema watching disabled. Install chokidar to enable schema checks on change.",
+      );
+    },
+  );
 
   let isShuttingDown = false;
 
@@ -117,9 +128,9 @@ export const devCommand = async (options: DevOptions = {}) => {
 
     consola.info("Shutting down EdgePod dev server...");
     if (debounceTimer) clearTimeout(debounceTimer);
-    if (watcher) {
-      watcher.close().catch(() => {});
-      watcher = null;
+    if (watcherRef.current) {
+      watcherRef.current.close().catch(() => {});
+      watcherRef.current = null;
     }
 
     wrangler.kill("SIGTERM");
@@ -139,5 +150,5 @@ export const devCommand = async (options: DevOptions = {}) => {
 
   // Close watcher after wrangler exits so the process can terminate
   if (debounceTimer) clearTimeout(debounceTimer);
-  if (watcher) await watcher.close();
+  if (watcherRef.current) await watcherRef.current.close();
 };

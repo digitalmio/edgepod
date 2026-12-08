@@ -18,11 +18,20 @@ const localEdgepodBin = (root: string) => {
 
 export function edgepod(): Plugin {
   let edgepodProcess: ChildProcess | null = null;
+  let processGroupId: number | null = null;
   let killTimer: NodeJS.Timeout | null = null;
   let closing = false;
 
+  const clearKillTimer = () => {
+    if (killTimer) clearTimeout(killTimer);
+    killTimer = null;
+  };
+
+  // Keep the process-group id after the direct child exits. `wrangler` and
+  // `workerd` are descendants, and they can outlive `edgepod dev`; the group
+  // id is the only handle we have to kill them later.
   const killProcessTree = (signal: NodeJS.Signals) => {
-    const pid = edgepodProcess?.pid;
+    const pid = processGroupId;
     if (!pid) return;
 
     if (process.platform === "win32") {
@@ -32,27 +41,26 @@ export function edgepod(): Plugin {
 
     try {
       process.kill(-pid, signal);
-    } catch {
+    } catch (error) {
+      if ((error as { code?: string }).code === "ESRCH") {
+        processGroupId = null;
+        return;
+      }
       edgepodProcess?.kill(signal);
     }
   };
 
-  const clear = () => {
-    if (killTimer) clearTimeout(killTimer);
-    killTimer = null;
-    closing = false;
-    edgepodProcess = null;
-  };
-
   const cleanup = () => {
-    if (!edgepodProcess || closing) return;
+    if (!processGroupId || closing) return;
 
     closing = true;
     killProcessTree("SIGTERM");
 
     killTimer = setTimeout(() => {
       killProcessTree("SIGKILL");
-      clear();
+      processGroupId = null;
+      clearKillTimer();
+      closing = false;
     }, KILL_TIMEOUT_MS);
     killTimer.unref();
   };
@@ -64,6 +72,13 @@ export function edgepod(): Plugin {
       const root = server.config.root;
       const bin = localEdgepodBin(root);
 
+      // A plugin re-instantiation (for example on a Vite config reload) must
+      // not leak a previous process group.
+      if (processGroupId) killProcessTree("SIGKILL");
+      clearKillTimer();
+      closing = false;
+      processGroupId = null;
+
       edgepodProcess = spawn(bin, ["dev"], {
         cwd: root,
         detached: process.platform !== "win32",
@@ -71,13 +86,20 @@ export function edgepod(): Plugin {
         stdio: "inherit",
       });
 
+      processGroupId = edgepodProcess.pid ?? null;
+
       edgepodProcess.on("error", (err) => {
         console.error(
           `Failed to start edgepod dev: ${err.message}. Make sure @edgepod/cli is installed.`,
         );
-        clear();
+        edgepodProcess = null;
+        processGroupId = null;
       });
-      edgepodProcess.on("exit", clear);
+
+      // Do not clear processGroupId here: descendants may still be running.
+      edgepodProcess.on("exit", () => {
+        edgepodProcess = null;
+      });
 
       server.httpServer?.once("close", cleanup);
       server.watcher.once("close", cleanup);

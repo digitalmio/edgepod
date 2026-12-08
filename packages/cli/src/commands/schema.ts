@@ -1,4 +1,5 @@
 import { consola } from "consola";
+import { ResultAsync } from "neverthrow";
 import { findRootPath } from "../utils/findFiles";
 import { computeMigrationPlan } from "../migrations/plan";
 import { writeMigrationPlan } from "../migrations/generate";
@@ -12,6 +13,8 @@ export interface SchemaGenerateOptions {
 export interface SchemaVerifyOptions {
   force?: boolean;
 }
+
+const errorMessage = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 const printDestructive = (plan: Awaited<ReturnType<typeof computeMigrationPlan>>) => {
   consola.warn("This migration is destructive:");
@@ -46,36 +49,57 @@ export const schemaGenerateCommand = async (options: SchemaGenerateOptions = {})
     process.exit(1);
   }
 
-  try {
-    const plan = await computeMigrationPlan({ rootPath });
+  const plan = await ResultAsync.fromPromise(
+    computeMigrationPlan({ rootPath }),
+    errorMessage,
+  ).match(
+    (value) => value,
+    (error) => {
+      consola.error(`Schema generation failed: ${error}`);
+      process.exit(1);
+    },
+  );
 
-    if (plan.statements.length === 0) {
-      consola.info("No schema changes detected.");
-    } else {
-      consola.info(`Pending migration (${plan.statements.length} statement(s)):`);
-      console.log(`\n${plan.statements.join("\n\n")}\n`);
+  if (plan.statements.length === 0) {
+    consola.info("No schema changes detected.");
+  } else {
+    consola.info(`Pending migration (${plan.statements.length} statement(s)):`);
+    console.log(`\n${plan.statements.join("\n\n")}\n`);
 
-      if (plan.destructive.length > 0) {
-        printDestructive(plan);
-        if (!(await confirmDestructive(options.allowDestructive === true))) {
-          consola.error("Migration aborted. No files were written.");
-          process.exit(1);
-        }
+    if (plan.destructive.length > 0) {
+      printDestructive(plan);
+      if (!(await confirmDestructive(options.allowDestructive === true))) {
+        consola.error("Migration aborted. No files were written.");
+        process.exit(1);
       }
     }
-
-    const result = await writeMigrationPlan(plan);
-    if (result.entry) {
-      consola.success(`Migration ${result.entry.tag} written.`);
-    }
-
-    const report = await verifyMigrations({ rootPath, cacheBust: true });
-    printVerifyReport(report);
-    if (report.errors.length > 0) process.exit(1);
-  } catch (error) {
-    consola.error(`Schema generation failed: ${error instanceof Error ? error.message : error}`);
-    process.exit(1);
   }
+
+  const result = await ResultAsync.fromPromise(writeMigrationPlan(plan), errorMessage).match(
+    (value) => value,
+    (error) => {
+      consola.error(`Schema generation failed: ${error}`);
+      process.exit(1);
+    },
+  );
+
+  if (result.entry) {
+    consola.success(`Migration ${result.entry.tag} written.`);
+  }
+
+  const report = await ResultAsync.fromPromise(
+    verifyMigrations({ rootPath, cacheBust: true }),
+    errorMessage,
+  ).match(
+    (value) => value,
+    (error) => {
+      consola.error(`Schema verification failed: ${error}`);
+      process.exit(1);
+    },
+  );
+
+  printVerifyReport(report);
+  if (report.errors.length > 0) process.exit(1);
 };
 
 export const schemaVerifyCommand = async (options: SchemaVerifyOptions = {}) => {
@@ -85,22 +109,24 @@ export const schemaVerifyCommand = async (options: SchemaVerifyOptions = {}) => 
     process.exit(1);
   }
 
-  try {
-    const report = await verifyMigrations({ rootPath });
-    printVerifyReport(report);
-
-    if (report.errors.length > 0) {
-      if (options.force === true) {
-        consola.warn(
-          "Schema verification failed. Continuing because --force was passed. This can break production.",
-        );
-        return;
-      }
-      consola.error("Run `edgepod schema generate` to align migrations with schema.ts.");
+  const report = await ResultAsync.fromPromise(verifyMigrations({ rootPath }), errorMessage).match(
+    (value) => value,
+    (error) => {
+      consola.error(`Schema verification failed: ${error}`);
       process.exit(1);
+    },
+  );
+
+  printVerifyReport(report);
+
+  if (report.errors.length > 0) {
+    if (options.force === true) {
+      consola.warn(
+        "Schema verification failed. Continuing because --force was passed. This can break production.",
+      );
+      return;
     }
-  } catch (error) {
-    consola.error(`Schema verification failed: ${error instanceof Error ? error.message : error}`);
+    consola.error("Run `edgepod schema generate` to align migrations with schema.ts.");
     process.exit(1);
   }
 };

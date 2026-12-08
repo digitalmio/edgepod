@@ -65,6 +65,17 @@ describe("diffSchemas", () => {
     expect(result.errors.some((error) => error.includes("posts foreign key"))).toBe(true);
   });
 
+  it("distinguishes different index expressions", () => {
+    const result = diff(
+      `CREATE TABLE users (email TEXT);
+       CREATE UNIQUE INDEX users_expr ON users (lower(email));`,
+      `CREATE TABLE users (email TEXT);
+       CREATE UNIQUE INDEX users_expr ON users (length(email));`,
+    );
+
+    expect(result.errors.some((error) => error.includes('index "users_expr" differs'))).toBe(true);
+  });
+
   it("detects AUTOINCREMENT differences", () => {
     const result = diff(
       "CREATE TABLE t (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL);",

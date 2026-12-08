@@ -1,5 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import { normalizeDefault, normalizeSql, normalizeType, quoteIdentifier } from "./normalize";
+import { extractIndexExpressions } from "./sqlParser";
 
 export interface ColumnInfo {
   name: string;
@@ -87,7 +88,12 @@ const readTable = (db: DatabaseSync, name: string, sql: string): TableInfo => {
 
 const readIndex = (db: DatabaseSync, name: string, table: string, sql: string): IndexInfo => {
   const rows = db.prepare(`PRAGMA index_info(${quoteIdentifier(name)})`).all() as Row[];
-  const columns = rows.map((row) => String(row.name ?? "<expr>"));
+  const expressions = extractIndexExpressions(sql);
+  const columns = rows.map((row, index) =>
+    row.name === null || row.name === undefined
+      ? normalizeSql(expressions[index] ?? "<expr>")
+      : String(row.name),
+  );
 
   const list = db.prepare(`PRAGMA index_list(${quoteIdentifier(table)})`).all() as Row[];
   const meta = list.find((row) => String(row.name) === name);
