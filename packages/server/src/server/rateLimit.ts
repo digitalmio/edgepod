@@ -11,6 +11,7 @@ export type RateLimitIdentity = {
 
 export class RateLimiter {
   private tableReady = false;
+  private firstCheck = true;
   private checks = 0;
 
   constructor(private readonly sql: SqlStorage) {}
@@ -52,6 +53,11 @@ export class RateLimiter {
     this.ensureTable();
 
     const now = Date.now();
+    if (this.firstCheck) {
+      this.firstCheck = false;
+      this.sql.exec(`DELETE FROM ${TABLE} WHERE reset_at <= ?`, now);
+    }
+
     const subject = typeof identity.user?.sub === "string" ? identity.user.sub : null;
     const ip =
       identity.headers["cf-connecting-ip"] ??

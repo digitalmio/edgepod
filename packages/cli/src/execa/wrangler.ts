@@ -29,8 +29,9 @@ const runWrangler = async (
 
 export const wranglerDeploymentsList = async (
   cwd: string,
+  configPath: string = "edgepod/wrangler.json",
 ): Promise<Array<{ url?: string; script_url?: string }> | null> => {
-  const stdout = await runWrangler(["deployments", "list", "--json"], cwd, false);
+  const stdout = await runWrangler(["deployments", "list", "--json", "-c", configPath], cwd, false);
   if (stdout === null) return null;
   return JSON.parse(stdout) as Array<{ url?: string; script_url?: string }>;
 };

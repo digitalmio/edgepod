@@ -22,8 +22,8 @@ Cloudflare exposes bookmarks through the DO storage API:
 
 ```ts
 const DAY_MS = 24 * 60 * 60 * 1000;
-const bookmark = this.ctx.storage.getBookmarkForTime(Date.now() - 2 * DAY_MS);
-this.ctx.storage.onNextSessionRestoreBookmark(bookmark);
+const bookmark = await this.ctx.storage.getBookmarkForTime(Date.now() - 2 * DAY_MS);
+await this.ctx.storage.onNextSessionRestoreBookmark(bookmark);
 ```
 
 `onNextSessionRestoreBookmark()` schedules the restore for the next session, so the restore happens before the object handles new requests.

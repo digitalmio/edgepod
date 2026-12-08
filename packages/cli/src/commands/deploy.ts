@@ -13,9 +13,14 @@ export interface DeployOptions {
 const errorMessage = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 const checkHealth = async (rootPath: string) => {
-  const deployments = await wranglerDeploymentsList(rootPath).catch(() => null);
+  const deployments = await wranglerDeploymentsList(rootPath, "edgepod/wrangler.json").catch(
+    () => null,
+  );
   const url = deployments?.[0]?.url ?? deployments?.[0]?.script_url;
-  if (!url) return;
+  if (!deployments || !url) {
+    consola.warn("Health check skipped: could not resolve the deployed Worker URL.");
+    return;
+  }
 
   const healthUrl = `${url.replace(/\/$/, "")}/_edgepod/health`;
   const health = await ResultAsync.fromPromise(

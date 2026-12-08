@@ -45,3 +45,23 @@ Authenticated users get stable per-user limits. Anonymous callers are limited by
 - The limiter runs inside the app Durable Object. This is deliberate for 0.1: no extra DO hop and no separate single point of failure.
 - A future version may move the limiter to a dedicated Durable Object or gateway-level service for multi-DO deployments.
 - Rate limiting adds a small storage write per request when enabled. Keep the global default modest.
+
+## Existing projects
+
+New projects created by `edgepod init` import `rateLimit` into the generated server automatically. Projects created before rate limiting was added need to connect it manually:
+
+1. Create `edgepod/config.ts` with the `rateLimit` export shown above.
+2. In `edgepod/.generated/server.ts`, add:
+
+   ```ts
+   import { rateLimit } from "../config";
+
+   export class EdgePodEngine extends BaseEdgePodEngine {
+     // ...existing fields...
+     protected override rateLimit = rateLimit;
+   }
+   ```
+
+3. Redeploy.
+
+Rerunning `edgepod init` does not overwrite existing generated files, so the manual step is required for older projects.
