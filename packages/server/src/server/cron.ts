@@ -7,8 +7,10 @@ import type { CronContext, CronDefinition, EdgePodSessionMap } from "../types";
 export async function scheduleNextAlarm(
   cronFunctions: Record<string, CronDefinition<any, any, any>>,
   setAlarm: (ms: number) => Promise<void>,
+  now: Date = new Date(),
+  existingAlarm: number | null = null,
+  deleteAlarm?: () => Promise<void>,
 ) {
-  const now = new Date();
   let soonestMs: number | null = null;
 
   for (const entry of Object.values(cronFunctions)) {
@@ -30,9 +32,16 @@ export async function scheduleNextAlarm(
     }
   }
 
-  if (soonestMs !== null) {
-    await setAlarm(soonestMs);
+  if (soonestMs === null) {
+    if (existingAlarm !== null) await deleteAlarm?.();
+    return;
   }
+
+  // Do not replace an alarm that is sooner (or already overdue). This is
+  // important on cold start: the existing alarm may be due now.
+  if (existingAlarm !== null && existingAlarm <= soonestMs) return;
+
+  await setAlarm(soonestMs);
 }
 
 export async function executeCron(
@@ -83,6 +92,17 @@ export async function executeCron(
   }
 }
 
+type CronExecutor = (
+  name: string,
+  def: CronDefinition<any, any, any>,
+  scheduledTime: Date,
+  rawDb: any,
+  env: any,
+  activeSessions: EdgePodSessionMap,
+  cascadeGraph: Map<string, Set<string>>,
+  broadcastInvalidations: (tables: string[]) => void,
+) => Promise<void>;
+
 export async function handleCronAlarm(
   cronFunctions: Record<string, CronDefinition<any, any, any>>,
   setAlarm: (ms: number) => Promise<void>,
@@ -91,8 +111,15 @@ export async function handleCronAlarm(
   activeSessions: EdgePodSessionMap,
   cascadeGraph: Map<string, Set<string>>,
   broadcastInvalidations: (tables: string[]) => void,
+  execute: CronExecutor = executeCron,
 ) {
   const now = new Date();
+
+  // Schedule from the alarm-start time and do it before running handlers. If a
+  // handler runs for a long time, a cron that becomes due during it must still
+  // have its alarm set; otherwise the next run is silently skipped.
+  await scheduleNextAlarm(cronFunctions, setAlarm, now);
+
   const checkFrom = new Date(now.getTime() - 120000);
 
   for (const [name, entry] of Object.entries(cronFunctions)) {
@@ -101,7 +128,7 @@ export async function handleCronAlarm(
       const nextRuns = cron.nextRuns(1, checkFrom);
       const nextRun = nextRuns[0];
       if (nextRun && nextRun.getTime() <= now.getTime()) {
-        await executeCron(
+        await execute(
           name,
           entry,
           nextRun,
@@ -116,6 +143,4 @@ export async function handleCronAlarm(
       console.error(`[EdgePod] Cron "${name}" failed:`, e instanceof Error ? e.message : String(e));
     }
   }
-
-  await scheduleNextAlarm(cronFunctions, setAlarm);
 }
