@@ -8,6 +8,7 @@ export default {
         tag: "0000_migration",
         when: 1778523638396,
         breakpoints: true,
+        destructive: false,
       },
     ],
   },

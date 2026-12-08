@@ -8,3 +8,4 @@ dist
 *.gen.d.ts
 .edgepod
 *.tsbuildinfo
+.test-tmp-*
