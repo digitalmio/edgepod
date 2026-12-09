@@ -28,6 +28,8 @@ await this.ctx.storage.onNextSessionRestoreBookmark(bookmark);
 
 `onNextSessionRestoreBookmark()` schedules the restore for the next session, so the restore happens before the object handles new requests.
 
+Cloudflare CLI 1.0 also adds `cf durable-objects export`, which downloads a SQLite-backed Durable Object database as a single SQLite file without waking the object. Use it for offline backups. See the Cloudflare CLI docs for the exact command form.
+
 EdgePod does not yet expose a CLI restore command. For 0.1, restore is an operational procedure:
 
 1. Identify the target time / bookmark.

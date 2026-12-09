@@ -2,11 +2,13 @@
 
 EdgePod 0.1 uses **Wrangler**. `edgepod dev`, `edgepod deploy`, and the generated `edgepod:types` script call the Wrangler CLI, and generated projects contain `edgepod/wrangler.json`.
 
-Cloudflare released `cf` 1.0 as the long-term replacement for Wrangler. Wrangler remains supported during its maintenance window, but new Cloudflare projects will increasingly be `cf` projects.
+Cloudflare now recommends `cf` as the default CLI for new and existing projects. Wrangler remains supported during its maintenance window, but new Cloudflare projects will increasingly be `cf` projects.
 
 ## Current status
 
 `cf` uses `cloudflare.config.ts` and offers `cf migrate` for Wrangler projects. EdgePod does not yet generate `cloudflare.config.ts` or invoke `cf`, so an EdgePod 0.1 project should stay on Wrangler.
+
+`cf` 1.0 also requires a newer Node.js 24 line (24.22+) than EdgePod's current floor, so adopting it is a deliberate prerequisite bump, not just a command rename.
 
 If you migrate manually:
 
