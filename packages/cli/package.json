@@ -1,13 +1,26 @@
 {
   "name": "@edgepod/cli",
   "version": "0.1.0",
-  "description": "Edgepod CLI - A tool to initialize and manage Edgepod projects",
-  "keywords": [],
+  "description": "Edgepod CLI - initialize, generate migrations, and deploy EdgePod projects",
+  "keywords": [
+    "cli",
+    "cloudflare",
+    "durable-objects",
+    "edgepod",
+    "rpc",
+    "sqlite",
+    "workers"
+  ],
+  "homepage": "https://github.com/digitalmio/edgepod#readme",
+  "bugs": {
+    "url": "https://github.com/digitalmio/edgepod/issues"
+  },
   "license": "Apache-2.0",
   "author": "Maciej Ziehlke <mac@dmio.co>",
   "repository": {
     "type": "git",
-    "url": "https://github.com/digitalmio/edgepod.git"
+    "url": "https://github.com/digitalmio/edgepod.git",
+    "directory": "packages/cli"
   },
   "bin": {
     "edgepod": "./dist/index.mjs"
@@ -16,10 +29,14 @@
     "dist"
   ],
   "type": "module",
+  "sideEffects": false,
+  "publishConfig": {
+    "access": "public"
+  },
   "scripts": {
     "dev": "tsx watch src/index.ts",
     "build": "tsdown",
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "test": "pnpm --dir ../.. exec vitest run packages/cli"
   },
   "dependencies": {
     "cac": "^7.0.0",
@@ -30,7 +47,7 @@
     "execa": "^9.6.1",
     "find-up": "^8.0.0",
     "neverthrow": "^8.2.0",
-    "wrangler": "^4.84.1",
+    "wrangler": "^4.172.0",
     "write-package": "^7.2.0"
   },
   "devDependencies": {

@@ -11,6 +11,7 @@ export const serverTemplate = (opts?: DataLocationOptions) => {
       : "";
 
   return `import { edgePodFetch, BaseEdgePodEngine } from "@edgepod/server";
+import { rateLimit } from "../config";
 import * as schema from "../schema";
 import * as functions from "../functions";
 import * as cron from "../cron";
@@ -20,6 +21,7 @@ export class EdgePodEngine extends BaseEdgePodEngine {
   protected override schema = schema;
   protected override userFunctions = functions;
   protected override cronFunctions = cron;
+  protected override rateLimit = rateLimit;
   protected override migrations = migrations;
 }
 

@@ -4,12 +4,41 @@ import { ResultAsync } from "neverthrow";
 import { findRootPath } from "../utils/findFiles";
 import { verifyMigrations } from "../migrations/verify";
 import { printVerifyReport } from "../migrations/report";
+import { wranglerDeploymentsList } from "../execa/wrangler";
 
 export interface DeployOptions {
   force?: boolean;
 }
 
 const errorMessage = (error: unknown) => (error instanceof Error ? error.message : String(error));
+
+const checkHealth = async (rootPath: string) => {
+  const deployments = await wranglerDeploymentsList(rootPath, "edgepod/wrangler.json").catch(
+    () => null,
+  );
+  const url = deployments?.[0]?.url ?? deployments?.[0]?.script_url;
+  if (!deployments || !url) {
+    consola.warn("Health check skipped: could not resolve the deployed Worker URL.");
+    return;
+  }
+
+  const healthUrl = `${url.replace(/\/$/, "")}/_edgepod/health`;
+  const health = await ResultAsync.fromPromise(
+    fetch(healthUrl, { signal: AbortSignal.timeout(5_000) }),
+    errorMessage,
+  );
+
+  health.match(
+    (response) => {
+      if (response.ok) {
+        consola.success(`Health check passed: ${healthUrl}`);
+      } else {
+        consola.warn(`Health check returned ${response.status}: ${healthUrl}`);
+      }
+    },
+    (error) => consola.warn(`Health check failed: ${error}`),
+  );
+};
 
 export const deployCommand = async (options: DeployOptions = {}) => {
   const rootPath = await findRootPath();
@@ -47,8 +76,10 @@ export const deployCommand = async (options: DeployOptions = {}) => {
     errorMessage,
   );
 
-  deployResult.match(
-    () => {},
+  await deployResult.match(
+    async () => {
+      await checkHealth(rootPath);
+    },
     (error) => {
       consola.error(`Deploy failed: ${error}`);
       process.exit(1);

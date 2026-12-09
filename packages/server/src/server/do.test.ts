@@ -61,7 +61,11 @@ describe("BaseEdgePodEngine.webSocketMessage", () => {
     } as unknown as WebSocket;
 
     const mockCtx = {
-      storage: {},
+      storage: {
+        getAlarm: vi.fn(async () => null),
+        setAlarm: vi.fn(async () => {}),
+        deleteAlarm: vi.fn(async () => {}),
+      },
       setWebSocketAutoResponse: vi.fn(),
       blockConcurrencyWhile: vi.fn(async (fn) => {
         await fn();

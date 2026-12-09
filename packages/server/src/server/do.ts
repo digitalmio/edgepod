@@ -1,20 +1,21 @@
 import { DurableObject } from "cloudflare:workers";
 import { drizzle } from "drizzle-orm/durable-sqlite";
 import { migrate } from "drizzle-orm/durable-sqlite/migrator";
-import { createTrackedDb } from "../tools/createTrackedDb";
 import { buildCascadeGraph } from "../tools/buildCascadeGraph";
-import { initJwtSigner, getJwtSigner } from "./auth";
-import { initLogger, createLogger } from "./logger";
+import { initJwtSigner } from "./auth";
+import { initLogger } from "./logger";
 import type {
   EdgePodSessionMap,
-  EdgePodContext,
   CronDefinition,
   RpcRequest,
   RpcMeta,
   JsonValue,
+  RateLimitOptions,
 } from "../types";
-import { hashMetaTableNames, hashTableName } from "../tools/hashTableName";
+import { hashMetaTableNames } from "../tools/hashTableName";
 import { scheduleNextAlarm, handleCronAlarm } from "./cron";
+import { buildEdgePodContext } from "./context";
+import { RateLimiter } from "./rateLimit";
 
 // neverthrow discriminated unions (Result<T, E>) are not serializable across
 // Cloudflare Durable Object RPC boundaries because they carry prototype
@@ -30,6 +31,8 @@ export class BaseEdgePodEngine extends DurableObject {
   protected userFunctions: Record<string, (...args: any[]) => Promise<JsonValue> | JsonValue> = {};
   protected cronFunctions: Record<string, CronDefinition<any, any, any>> = {};
   protected schema: Record<string, unknown> = {};
+  protected rateLimit: RateLimitOptions = {};
+  private rateLimiter: RateLimiter;
   protected migrations: {
     journal: unknown;
     migrations: Record<string, string>;
@@ -39,6 +42,7 @@ export class BaseEdgePodEngine extends DurableObject {
     super(ctx, env);
 
     this.rawDb = drizzle(ctx.storage, { logger: false });
+    this.rateLimiter = new RateLimiter(ctx.storage.sql);
 
     // Handle application-level ping/keepalive messages without waking the DO from hibernation.
     // Protocol-level WebSocket ping frames (RFC 6455) are handled by the runtime automatically
@@ -147,12 +151,19 @@ export class BaseEdgePodEngine extends DurableObject {
   // RPC Execution Engine
   // aka this is where we are running user code
   async executeRpc(functionName: string, args: any, rpcCtx: RpcRequest): Promise<ExecuteRpcResult> {
-    const { headers, user, traceId, reactive } = rpcCtx;
+    const { headers, user, reactive } = rpcCtx;
     const sessionId = headers["x-edgepod-session-id"] || "anonymous";
 
     const handler = this.userFunctions[functionName];
     if (!handler)
       return { success: false, error: `NOT_FOUND: Function "${functionName}" not found.` };
+
+    const rateLimitError = this.rateLimiter.check(this.rateLimit, functionName, {
+      sessionId,
+      user,
+      headers,
+    });
+    if (rateLimitError) return { success: false, error: rateLimitError };
 
     // session variable store
     const variableStore = new Map();
@@ -165,41 +176,19 @@ export class BaseEdgePodEngine extends DurableObject {
     // When reactive is false, pass an empty session map so no table subscriptions are registered
     const sessionMap = reactive ? this.activeSessions : new Map();
 
-    // Instantiate the Proxy
-    const dbProxy = createTrackedDb(
-      this.rawDb,
+    const edgepodCtx = buildEdgePodContext({
+      rawDb: this.rawDb,
+      env: this.env,
       sessionId,
       sessionMap,
+      activeSessions: this.activeSessions,
       tablesRead,
       tablesWritten,
-      this.cascadeGraph,
+      cascadeGraph: this.cascadeGraph,
       warnings,
-    );
-
-    // Build the Context
-    const edgepodCtx: EdgePodContext<any, any, Record<string, any>> = {
-      db: dbProxy as any,
-      unsafeRawDb: this.rawDb,
-      user,
-      env: this.env,
-      headers,
-      log: createLogger(traceId),
-      signJwt: getJwtSigner(),
-      subscribeTo: (tables: string[]) => {
-        const session = this.activeSessions.get(sessionId);
-        if (session) {
-          tables.forEach((t) => session.listeningToTables.add(hashTableName(t)));
-          // Keep the attachment in sync so subscriptions survive hibernation
-          session.socket.serializeAttachment({
-            sessionId,
-            listeningToTables: Array.from(session.listeningToTables),
-          });
-        }
-      },
-      invalidate: (tables: string[]) => tables.forEach((t: string) => tablesWritten.add(t)),
-      set: (key: string, value: any) => variableStore.set(key, value),
-      get: (key: string) => variableStore.get(key) as any,
-    };
+      rpcCtx,
+      variableStore,
+    });
 
     // Execute the user's code
     try {
